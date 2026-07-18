@@ -1,16 +1,17 @@
 # Wketch
 
-Mac の Skitch の Windows 版を作りたい
+A Windows port of Mac's Skitch — quick screenshots with lightweight
+annotation, built as a system-tray WPF app.
 
-MVP
+## MVP
 
-- 画面の選択範囲をスクショ
-- 画面の線tなく範囲を 5 秒後のタイマースクショ
-- スクショ編集
-  - 選択範囲を赤四角
-  - 選択範囲をモザイク機能
-- スクショしたものは PNG でクリップボードへ
-- C-s か C-e でファイル保存
+- Screenshot a selected region of the screen
+- Timer capture: select a region, then capture it 5 seconds later
+- Screenshot editing
+  - Rectangle annotation
+  - Mosaic/pixelation over a selected area
+- Captured/edited image is copied to the clipboard as PNG
+- `Ctrl+S` or `Ctrl+E` to save to a file
 
 ## Project layout
 
@@ -20,10 +21,19 @@ MVP
 ## Build & run
 
 Requires the .NET SDK (10.0+) with the Windows Desktop workload, so this must
-be built and run on Windows itself (not inside WSL/Linux):
+be built and run on Windows itself (not inside WSL/Linux). If you're working
+from WSL, the repo is reachable from Windows over its UNC path and builds/runs
+fine directly from there:
 
 ```powershell
-cd C:\wketch
+dotnet build "\\wsl.localhost\<distro>\path\to\wketch\Wketch.slnx"
+dotnet run --project "\\wsl.localhost\<distro>\path\to\wketch\src\Wketch\Wketch.csproj"
+```
+
+Or, from a plain Windows checkout:
+
+```powershell
+cd path\to\wketch
 dotnet build Wketch.slnx
 dotnet run --project src\Wketch\Wketch.csproj
 ```
@@ -34,10 +44,10 @@ The app has no main window — it starts directly in the system tray.
 
 | Action | Shortcut / control |
 | --- | --- |
-| Capture a selected region now | `Ctrl+Shift+S`, or tray icon → "今すぐキャプチャ" |
-| Capture a selected region after a 5s delay | `Ctrl+Shift+D`, or tray icon → "5秒後にキャプチャ" |
+| Capture a selected region now | `Ctrl+Shift+S`, or tray icon → "Capture now" |
+| Capture a selected region after a 5s delay | `Ctrl+Shift+D`, or tray icon → "Capture in 5s" |
 | Cancel region selection | `Esc` |
-| Quit the app | Tray icon → "終了" |
+| Quit the app | Tray icon → "Exit" |
 
 **Capture flow**
 
@@ -50,6 +60,9 @@ The app has no main window — it starts directly in the system tray.
 3. The Editor window opens with the captured image, and it's copied to the
    clipboard immediately (as PNG — see note below).
 
+The suggested file name (used when saving) is taken from the title of
+whichever window was in the foreground when you triggered the capture.
+
 **Editor window**
 
 The toolbar is icon-based, Skitch-style. The rectangle tool is selected by
@@ -61,6 +74,9 @@ default, so you can start drawing immediately without picking a tool first.
 | ↗ | Arrow | Drag from the start point to where the arrowhead should point |
 | A | Text | Click to place a caret, type, then `Enter` to commit (`Esc` to cancel) |
 | ▦ | Mosaic | Drag over the image to pixelate that area |
+
+Committed text stays live: click it to drag it around, or drag its
+bottom-right handle to scale it up or down.
 
 A color swatch row next to the tools sets the color used by Rectangle/Arrow/Text
 (Mosaic ignores it). The last swatch (`…`) opens a full color picker for any

@@ -1,7 +1,7 @@
 <Window x:Class="Wketch.EditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Wketch - 編集"
+        Title="Wketch"
         WindowStartupLocation="CenterScreen"
         SizeToContent="WidthAndHeight"
         ResizeMode="CanResizeWithGrip">
@@ -9,50 +9,50 @@
         <ToolBarTray DockPanel.Dock="Top">
             <ToolBar>
                 <ToggleButton Name="RectangleToolButton" Click="OnToolButtonClick" ToolTip="四角">
-                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
+                    <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
                           Data="M2,2 L18,2 L18,16 L2,16 Z"/>
                 </ToggleButton>
                 <ToggleButton Name="ArrowToolButton" Click="OnToolButtonClick" ToolTip="矢印">
-                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
+                    <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                           Data="M2,18 L18,2 M18,2 L18,9 M18,2 L11,2"/>
                 </ToggleButton>
                 <ToggleButton Name="TextToolButton" Click="OnToolButtonClick" ToolTip="文字">
-                    <TextBlock Text="A" FontWeight="Bold" FontSize="16" Width="18" Height="18"
+                    <TextBlock Text="A" FontWeight="Bold" FontSize="32" Width="36" Height="36"
                                TextAlignment="Center" HorizontalAlignment="Center"/>
                 </ToggleButton>
                 <ToggleButton Name="MosaicToolButton" Click="OnToolButtonClick" ToolTip="モザイク">
-                    <Path Width="18" Height="18" Stretch="Uniform" Fill="Black"
-                          Data="M2,2 L9,2 L9,9 L2,9 Z M11,11 L18,11 L18,18 L11,18 Z"/>
+                    <Path Width="36" Height="36" Stretch="Uniform" Fill="Black"
+                          Data="M0,0 L4.5,0 L4.5,9 L0,9 Z M9,0 L13.5,0 L13.5,9 L9,9 Z M4.5,9 L9,9 L9,18 L4.5,18 Z M13.5,9 L18,9 L18,18 L13.5,18 Z"/>
                 </ToggleButton>
 
                 <Separator/>
 
                 <StackPanel Orientation="Horizontal">
-                    <Button Name="ColorPink" Click="OnColorSwatchClick" Tag="#FD065D" Width="18" Height="18"
+                    <Button Name="ColorPink" Click="OnColorSwatchClick" Tag="#FD065D" Width="36" Height="36"
                             Background="#FD065D" Margin="2,0" BorderBrush="Black" BorderThickness="1"/>
-                    <Button Name="ColorRed" Click="OnColorSwatchClick" Tag="#FF3B30" Width="18" Height="18"
+                    <Button Name="ColorRed" Click="OnColorSwatchClick" Tag="#FF3B30" Width="36" Height="36"
                             Background="#FF3B30" Margin="2,0" BorderBrush="Black" BorderThickness="1"/>
-                    <Button Name="ColorOrange" Click="OnColorSwatchClick" Tag="#FF9500" Width="18" Height="18"
+                    <Button Name="ColorOrange" Click="OnColorSwatchClick" Tag="#FF9500" Width="36" Height="36"
                             Background="#FF9500" Margin="2,0" BorderBrush="Black" BorderThickness="1"/>
-                    <Button Name="ColorYellow" Click="OnColorSwatchClick" Tag="#FFCC00" Width="18" Height="18"
+                    <Button Name="ColorYellow" Click="OnColorSwatchClick" Tag="#FFCC00" Width="36" Height="36"
                             Background="#FFCC00" Margin="2,0" BorderBrush="Black" BorderThickness="1"/>
-                    <Button Name="ColorGreen" Click="OnColorSwatchClick" Tag="#34C759" Width="18" Height="18"
+                    <Button Name="ColorGreen" Click="OnColorSwatchClick" Tag="#34C759" Width="36" Height="36"
                             Background="#34C759" Margin="2,0" BorderBrush="Black" BorderThickness="1"/>
-                    <Button Name="ColorBlue" Click="OnColorSwatchClick" Tag="#007AFF" Width="18" Height="18"
+                    <Button Name="ColorBlue" Click="OnColorSwatchClick" Tag="#007AFF" Width="36" Height="36"
                             Background="#007AFF" Margin="2,0" BorderBrush="Black" BorderThickness="1"/>
-                    <Button Name="ColorBlack" Click="OnColorSwatchClick" Tag="#000000" Width="18" Height="18"
+                    <Button Name="ColorBlack" Click="OnColorSwatchClick" Tag="#000000" Width="36" Height="36"
                             Background="#000000" Margin="2,0" BorderBrush="Black" BorderThickness="1"/>
-                    <Button Name="ColorWhite" Click="OnColorSwatchClick" Tag="#FFFFFF" Width="18" Height="18"
+                    <Button Name="ColorWhite" Click="OnColorSwatchClick" Tag="#FFFFFF" Width="36" Height="36"
                             Background="#FFFFFF" Margin="2,0" BorderBrush="Black" BorderThickness="1"/>
-                    <Button Name="ColorMoreButton" Click="OnMoreColorClick" Content="…" Width="22" Height="18"
+                    <Button Name="ColorMoreButton" Click="OnMoreColorClick" Content="…" Width="44" Height="36"
                             Margin="4,0,0,0" ToolTip="その他の色"/>
                 </StackPanel>
 
                 <Separator/>
 
                 <Button Click="OnSaveClick" ToolTip="保存 (Ctrl+S)">
-                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="Black" StrokeThickness="2" StrokeLineJoin="Round"
+                    <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2" StrokeLineJoin="Round"
                           Data="M3,3 L3,17 L17,17 L17,7 L13,3 Z M6,3 L6,8 L14,8 M6,17 L6,11 L14,11 L14,17"/>
                 </Button>
             </ToolBar>

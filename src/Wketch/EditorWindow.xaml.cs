@@ -7,13 +7,15 @@ using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using Point = System.Windows.Point;
 using Rect = System.Windows.Rect;
-using Rectangle = System.Drawing.Rectangle;
+using Size = System.Windows.Size;
+using Vector = System.Windows.Vector;
 using Keyboard = System.Windows.Input.Keyboard;
 using ModifierKeys = System.Windows.Input.ModifierKeys;
 using Key = System.Windows.Input.Key;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using MouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+using MouseButtonState = System.Windows.Input.MouseButtonState;
 using ColorDialog = System.Windows.Forms.ColorDialog;
 
 namespace Wketch;
@@ -29,13 +31,16 @@ public partial class EditorWindow : Window
     }
 
     private const int AnnotationThickness = 8;
-    private const int ArrowThickness = AnnotationThickness * 2;
-    private const float ArrowHeadSize = 12f;
+    private const int ArrowThickness = AnnotationThickness;
+    private const double ArrowHeadLength = ArrowThickness * 2 * 1.2;
+    private const double ArrowHeadWidth = ArrowThickness * 3 * 1.2;
     private const int MosaicBlockSize = 12;
     private const double TextFontSize = 24;
+    private const double ResizeHandleSize = 14;
 
     private readonly System.Drawing.Bitmap _bitmap;
     private readonly string _fileNamePrefix;
+    private readonly BitmapSource _baseImageSource;
     private ToggleButton[] _toolButtons = Array.Empty<ToggleButton>();
     private Button[] _colorSwatches = Array.Empty<Button>();
     private Tool _activeTool = Tool.Rectangle;
@@ -51,6 +56,7 @@ public partial class EditorWindow : Window
         InitializeComponent();
         _bitmap = bitmap;
         _fileNamePrefix = fileNamePrefix;
+        _baseImageSource = ImageUtils.ToBitmapSource(_bitmap);
 
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
         MaxHeight = SystemParameters.WorkArea.Height * 0.95;
@@ -65,7 +71,11 @@ public partial class EditorWindow : Window
         SelectSwatch(ColorPink);
         UpdatePreviewColor();
 
-        RefreshImage();
+        CapturedImage.Source = _baseImageSource;
+        CapturedImage.Width = _bitmap.Width;
+        CapturedImage.Height = _bitmap.Height;
+        PreviewCanvas.Width = _bitmap.Width;
+        PreviewCanvas.Height = _bitmap.Height;
 
         // ActualWidth/Height (needed to render the clipboard/save composite) aren't
         // valid until the window has gone through a layout pass.
@@ -73,18 +83,9 @@ public partial class EditorWindow : Window
         Closed += (_, _) => _bitmap.Dispose();
     }
 
-    private void RefreshImage()
-    {
-        CapturedImage.Source = ImageUtils.ToBitmapSource(_bitmap);
-        CapturedImage.Width = _bitmap.Width;
-        CapturedImage.Height = _bitmap.Height;
-        PreviewCanvas.Width = _bitmap.Width;
-        PreviewCanvas.Height = _bitmap.Height;
-    }
-
     /// <summary>
-    /// Renders the captured image together with any live annotation overlays (e.g.
-    /// movable/resizable text) exactly as shown on screen, for clipboard/save.
+    /// Renders the captured image together with any live annotation overlays (text,
+    /// rectangles, arrows, mosaic tiles) exactly as shown on screen, for clipboard/save.
     /// </summary>
     private BitmapSource RenderComposite()
     {
@@ -165,13 +166,15 @@ public partial class EditorWindow : Window
 
     private void UpdatePreviewColor()
     {
-        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(
-            _currentColor.A, _currentColor.R, _currentColor.G, _currentColor.B));
+        var brush = ColorBrush(_currentColor);
         PreviewRect.Stroke = brush;
         PreviewRect.StrokeThickness = AnnotationThickness;
         PreviewLine.Stroke = brush;
         PreviewLine.StrokeThickness = ArrowThickness;
     }
+
+    private static System.Windows.Media.SolidColorBrush ColorBrush(System.Drawing.Color color) =>
+        new(System.Windows.Media.Color.FromArgb(color.A, color.R, color.G, color.B));
 
     private void OnSaveClick(object sender, RoutedEventArgs e) => SaveToFile();
 
@@ -264,20 +267,12 @@ public partial class EditorWindow : Window
 
         if (_activeTool == Tool.Arrow)
         {
-            double dx = current.X - _dragStart.X;
-            double dy = current.Y - _dragStart.Y;
-            if (Math.Sqrt(dx * dx + dy * dy) < 4)
+            if ((current - _dragStart).Length < 4)
             {
                 return;
             }
 
-            ImageUtils.DrawArrow(
-                _bitmap,
-                new System.Drawing.PointF((float)_dragStart.X, (float)_dragStart.Y),
-                new System.Drawing.PointF((float)current.X, (float)current.Y),
-                _currentColor,
-                ArrowThickness,
-                ArrowHeadSize);
+            AddArrowAnnotation(_dragStart, current, _currentColor);
         }
         else
         {
@@ -287,18 +282,16 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            var area = new Rectangle((int)rect.X, (int)rect.Y, (int)rect.Width, (int)rect.Height);
             if (_activeTool == Tool.Rectangle)
             {
-                ImageUtils.DrawRectangle(_bitmap, area, _currentColor, AnnotationThickness);
+                AddRectangleAnnotation(rect, _currentColor);
             }
             else
             {
-                ImageUtils.ApplyMosaic(_bitmap, area, MosaicBlockSize);
+                AddMosaicAnnotation(rect);
             }
         }
 
-        RefreshImage();
         RefreshClipboard();
     }
 
@@ -309,15 +302,12 @@ public partial class EditorWindow : Window
             return;
         }
 
-        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(
-            _currentColor.A, _currentColor.R, _currentColor.G, _currentColor.B));
-
         var textBox = new TextBox
         {
             MinWidth = 80,
             FontSize = TextFontSize,
             FontWeight = FontWeights.Bold,
-            Foreground = brush,
+            Foreground = ColorBrush(_currentColor),
             Background = System.Windows.Media.Brushes.Transparent,
             BorderBrush = System.Windows.Media.Brushes.Gray,
             BorderThickness = new Thickness(1),
@@ -392,68 +382,213 @@ public partial class EditorWindow : Window
         PreviewCanvas.Children.Remove(textBox);
     }
 
-    /// <summary>
-    /// A committed text annotation stays live (not baked into the bitmap) so it can
-    /// be dragged (via the transparent Thumb covering it) or resized (via the small
-    /// corner Thumb, which scales it through a LayoutTransform) at any time after.
-    /// </summary>
+    private void AddRectangleAnnotation(Rect rect, System.Drawing.Color color)
+    {
+        var visual = new System.Windows.Shapes.Rectangle
+        {
+            Stroke = ColorBrush(color),
+            StrokeThickness = AnnotationThickness,
+            Fill = System.Windows.Media.Brushes.Transparent,
+        };
+        AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
+    }
+
+    private void AddArrowAnnotation(Point start, Point end, System.Drawing.Color color)
+    {
+        double pad = Math.Max(ArrowThickness, ArrowHeadWidth);
+        double left = Math.Min(start.X, end.X) - pad;
+        double top = Math.Min(start.Y, end.Y) - pad;
+        double width = Math.Abs(end.X - start.X) + pad * 2;
+        double height = Math.Abs(end.Y - start.Y) + pad * 2;
+
+        var localStart = new Point(start.X - left, start.Y - top);
+        var localEnd = new Point(end.X - left, end.Y - top);
+
+        var direction = localEnd - localStart;
+        if (direction.Length < 0.001)
+        {
+            direction = new Vector(1, 0);
+        }
+
+        direction.Normalize();
+        var normal = new Vector(-direction.Y, direction.X);
+
+        var baseCenter = localEnd - direction * ArrowHeadLength;
+        var headLeft = baseCenter + normal * (ArrowHeadWidth / 2);
+        var headRight = baseCenter - normal * (ArrowHeadWidth / 2);
+
+        // The whole arrow (shaft + head) is one filled shape with no stroke at all:
+        // the shaft is drawn as a thick quad rather than a stroked line, since
+        // stroking the sharp head triangle would push its tip past localEnd via the
+        // miter join, and stretching the shaft/head as two separate Path elements
+        // (each computing its own bounding box for Stretch=Fill) misaligns them.
+        var shaftHalfWidth = normal * (ArrowThickness / 2.0);
+        var shaftFigure = new System.Windows.Media.PathFigure(
+            localStart + shaftHalfWidth,
+            new System.Windows.Media.PathSegment[]
+            {
+                new System.Windows.Media.LineSegment(baseCenter + shaftHalfWidth, true),
+                new System.Windows.Media.LineSegment(baseCenter - shaftHalfWidth, true),
+                new System.Windows.Media.LineSegment(localStart - shaftHalfWidth, true),
+            },
+            true);
+
+        var headFigure = new System.Windows.Media.PathFigure(
+            localEnd,
+            new System.Windows.Media.PathSegment[]
+            {
+                new System.Windows.Media.LineSegment(headLeft, true),
+                new System.Windows.Media.LineSegment(headRight, true),
+            },
+            true);
+
+        var geometry = new System.Windows.Media.PathGeometry(new[] { shaftFigure, headFigure });
+        var visual = new System.Windows.Shapes.Path
+        {
+            Data = geometry,
+            Fill = ColorBrush(color),
+            Stretch = System.Windows.Media.Stretch.Fill,
+        };
+
+        AddAnnotation(visual, width, height, new Point(left, top));
+    }
+
+    private void AddMosaicAnnotation(Rect rect)
+    {
+        var bounds = new System.Drawing.Rectangle(0, 0, _bitmap.Width, _bitmap.Height);
+        var area = System.Drawing.Rectangle.Intersect(
+            new System.Drawing.Rectangle((int)rect.X, (int)rect.Y, (int)rect.Width, (int)rect.Height),
+            bounds);
+        if (area.Width <= 0 || area.Height <= 0)
+        {
+            return;
+        }
+
+        var cropped = new CroppedBitmap(_baseImageSource, new Int32Rect(area.X, area.Y, area.Width, area.Height));
+        var pixelated = new TransformedBitmap(cropped, new System.Windows.Media.ScaleTransform(1.0 / MosaicBlockSize, 1.0 / MosaicBlockSize));
+
+        var visual = new Image { Source = pixelated, Stretch = System.Windows.Media.Stretch.Fill };
+        System.Windows.Media.RenderOptions.SetBitmapScalingMode(visual, System.Windows.Media.BitmapScalingMode.NearestNeighbor);
+
+        AddAnnotation(visual, area.Width, area.Height, new Point(area.X, area.Y));
+    }
+
     private void AddTextAnnotation(string text, Point position, System.Drawing.Color color)
     {
-        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(
-            color.A, color.R, color.G, color.B));
-
         var textBlock = new TextBlock
         {
             Text = text,
             FontWeight = FontWeights.Bold,
             FontSize = TextFontSize,
-            Foreground = brush,
-            IsHitTestVisible = false,
+            Foreground = ColorBrush(color),
         };
+        textBlock.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var naturalSize = textBlock.DesiredSize;
 
-        var scaleTransform = new System.Windows.Media.ScaleTransform(1.0, 1.0);
-        textBlock.LayoutTransform = scaleTransform;
+        var viewbox = new Viewbox { Child = textBlock, Stretch = System.Windows.Media.Stretch.Fill };
+        AddAnnotation(viewbox, Math.Max(naturalSize.Width, 1), Math.Max(naturalSize.Height, 1), position);
+    }
 
-        var moveThumb = new Thumb
+    /// <summary>
+    /// Wraps an annotation visual so it can be dragged anywhere after the fact (an
+    /// invisible layer covering its bounds) and resized via a small handle at its
+    /// bottom-right corner. <paramref name="visual"/> is never baked into the
+    /// captured bitmap — it stays a live overlay and is only flattened in when
+    /// rendering the clipboard/save composite.
+    /// </summary>
+    private void AddAnnotation(FrameworkElement visual, double width, double height, Point position)
+    {
+        visual.Width = width;
+        visual.Height = height;
+
+        var moveArea = new Border
         {
             Background = System.Windows.Media.Brushes.Transparent,
             Cursor = System.Windows.Input.Cursors.SizeAll,
         };
 
-        var resizeThumb = new Thumb
+        var resizeHandle = new Border
         {
-            Width = 12,
-            Height = 12,
+            Width = ResizeHandleSize,
+            Height = ResizeHandleSize,
             Background = System.Windows.Media.Brushes.DeepSkyBlue,
+            BorderBrush = System.Windows.Media.Brushes.White,
+            BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
             Cursor = System.Windows.Input.Cursors.SizeNWSE,
         };
 
         var root = new Grid();
-        root.Children.Add(moveThumb);
-        root.Children.Add(textBlock);
-        root.Children.Add(resizeThumb);
+        root.Children.Add(visual);
+        root.Children.Add(moveArea);
+        root.Children.Add(resizeHandle);
 
         Canvas.SetLeft(root, position.X);
         Canvas.SetTop(root, position.Y);
         PreviewCanvas.Children.Add(root);
 
-        moveThumb.DragDelta += (_, args) =>
+        Point? moveDragStart = null;
+        moveArea.MouseLeftButtonDown += (_, e) =>
         {
-            Canvas.SetLeft(root, Canvas.GetLeft(root) + args.HorizontalChange);
-            Canvas.SetTop(root, Canvas.GetTop(root) + args.VerticalChange);
+            moveDragStart = e.GetPosition(PreviewCanvas);
+            moveArea.CaptureMouse();
+            e.Handled = true;
         };
-        moveThumb.DragCompleted += (_, _) => RefreshClipboard();
+        moveArea.MouseMove += (_, e) =>
+        {
+            if (moveDragStart is not { } start || e.LeftButton != MouseButtonState.Pressed)
+            {
+                return;
+            }
 
-        resizeThumb.DragDelta += (_, args) =>
-        {
-            double factor = 1.0 + ((args.HorizontalChange + args.VerticalChange) / 2.0 / 100.0);
-            double newScale = Math.Clamp(scaleTransform.ScaleX * factor, 0.3, 8.0);
-            scaleTransform.ScaleX = newScale;
-            scaleTransform.ScaleY = newScale;
+            var current = e.GetPosition(PreviewCanvas);
+            Canvas.SetLeft(root, Canvas.GetLeft(root) + (current.X - start.X));
+            Canvas.SetTop(root, Canvas.GetTop(root) + (current.Y - start.Y));
+            moveDragStart = current;
         };
-        resizeThumb.DragCompleted += (_, _) => RefreshClipboard();
+        moveArea.MouseLeftButtonUp += (_, e) =>
+        {
+            if (moveDragStart is null)
+            {
+                return;
+            }
+
+            moveDragStart = null;
+            moveArea.ReleaseMouseCapture();
+            RefreshClipboard();
+        };
+
+        Point? resizeDragStart = null;
+        resizeHandle.MouseLeftButtonDown += (_, e) =>
+        {
+            resizeDragStart = e.GetPosition(PreviewCanvas);
+            resizeHandle.CaptureMouse();
+            e.Handled = true;
+        };
+        resizeHandle.MouseMove += (_, e) =>
+        {
+            if (resizeDragStart is not { } start || e.LeftButton != MouseButtonState.Pressed)
+            {
+                return;
+            }
+
+            var current = e.GetPosition(PreviewCanvas);
+            visual.Width = Math.Max(8, visual.Width + (current.X - start.X));
+            visual.Height = Math.Max(8, visual.Height + (current.Y - start.Y));
+            resizeDragStart = current;
+        };
+        resizeHandle.MouseLeftButtonUp += (_, e) =>
+        {
+            if (resizeDragStart is null)
+            {
+                return;
+            }
+
+            resizeDragStart = null;
+            resizeHandle.ReleaseMouseCapture();
+            RefreshClipboard();
+        };
     }
 
     private static Rect NormalizedRect(Point a, Point b)
