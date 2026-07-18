@@ -286,7 +286,10 @@ public partial class EditorWindow : Window
                 continue;
             }
 
-            var bounds = new Rect(Canvas.GetLeft(root), Canvas.GetTop(root), root.Width, root.Height);
+            // root (the Grid wrapper AddAnnotation creates) never gets an explicit
+            // Width/Height — it auto-sizes to its visual child — so root.Width/Height
+            // is always NaN. Use the post-layout ActualWidth/Height instead.
+            var bounds = new Rect(Canvas.GetLeft(root), Canvas.GetTop(root), root.ActualWidth, root.ActualHeight);
             if (marquee.IntersectsWith(bounds))
             {
                 AddToSelection(root);
