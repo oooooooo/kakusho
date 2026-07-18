@@ -71,6 +71,7 @@ default, so you can start drawing immediately without picking a tool first.
 
 | Icon | Tool | How |
 | --- | --- | --- |
+| ⬚ (dashed) | Select | Drag a rubber-band over annotations to select all of them at once |
 | ▢ | Rectangle | Drag over the image to draw an outlined box |
 | ↗ | Arrow | Drag from the start point to where the arrowhead should point |
 | A | Text | Click to place a caret, type, then `Enter` to commit (`Esc` to cancel) |
@@ -81,14 +82,18 @@ click it to select it, drag it to move it around, or drag its bottom-right
 handle to resize it. None of this is baked into the captured image until you
 save or copy — the final image is only composited at that point.
 
+Clicking one annotation that's already part of a multi-selection (made with
+the select tool's rubber-band drag) keeps the whole group selected, so
+dragging any one of them moves all of them together.
+
 A color swatch row next to the tools sets the color used by Rectangle/Arrow/Text
 (Mosaic ignores it). The last swatch (`…`) opens a full color picker for any
 custom color.
 
 | Action | How |
 | --- | --- |
-| Delete the selected annotation | `Delete` or `Backspace` |
-| Cut / copy / paste the selected annotation | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` (repeated `Ctrl+V` cascades further out each time) |
+| Delete the selected annotation(s) | `Delete` or `Backspace` |
+| Cut / copy / paste the selected annotation(s) | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` (repeated `Ctrl+V` cascades further out each time) |
 | Undo the last add/move/resize/delete | `Ctrl+Z` |
 | Save to a PNG file | `Ctrl+S` / `Ctrl+E`, or the save icon |
 

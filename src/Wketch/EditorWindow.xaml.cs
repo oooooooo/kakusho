@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -24,6 +25,7 @@ public partial class EditorWindow : Window
 {
     private enum Tool
     {
+        Select,
         Rectangle,
         Arrow,
         Text,
@@ -57,10 +59,10 @@ public partial class EditorWindow : Window
     private TextBox? _activeTextBox;
     private Point _textInputPosition;
 
-    private FrameworkElement? _selectedAnnotation;
+    private readonly HashSet<FrameworkElement> _selectedAnnotations = new();
     private readonly Dictionary<FrameworkElement, System.Windows.Shapes.Rectangle> _selectionOutlines = new();
     private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
-    private object? _annotationClipboard;
+    private List<object>? _annotationClipboard;
     private readonly PasteCascade _pasteCascade = new();
     private readonly Stack<Action> _undoStack = new();
 
@@ -74,7 +76,7 @@ public partial class EditorWindow : Window
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
         MaxHeight = SystemParameters.WorkArea.Height * 0.95;
 
-        _toolButtons = new[] { RectangleToolButton, ArrowToolButton, TextToolButton, MosaicToolButton };
+        _toolButtons = new[] { SelectToolButton, RectangleToolButton, ArrowToolButton, TextToolButton, MosaicToolButton };
         _colorSwatches = new[]
         {
             ColorPink, ColorRed, ColorOrange, ColorYellow, ColorGreen, ColorBlue, ColorBlack, ColorWhite, ColorMoreButton,
@@ -124,7 +126,11 @@ public partial class EditorWindow : Window
             button.IsChecked = ReferenceEquals(button, sender);
         }
 
-        if (ReferenceEquals(sender, RectangleToolButton))
+        if (ReferenceEquals(sender, SelectToolButton))
+        {
+            _activeTool = Tool.Select;
+        }
+        else if (ReferenceEquals(sender, RectangleToolButton))
         {
             _activeTool = Tool.Rectangle;
         }
@@ -206,24 +212,24 @@ public partial class EditorWindow : Window
             Undo();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.C && !textBoxActive && _selectedAnnotation is not null)
+        else if (ctrl && e.Key == Key.C && !textBoxActive && _selectedAnnotations.Count > 0)
         {
-            CopySelectedAnnotation();
+            CopySelectedAnnotations();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.X && !textBoxActive && _selectedAnnotation is not null)
+        else if (ctrl && e.Key == Key.X && !textBoxActive && _selectedAnnotations.Count > 0)
         {
-            CutSelectedAnnotation();
+            CutSelectedAnnotations();
             e.Handled = true;
         }
         else if (ctrl && e.Key == Key.V && !textBoxActive)
         {
-            PasteAnnotation();
+            PasteAnnotations();
             e.Handled = true;
         }
-        else if ((e.Key == Key.Delete || e.Key == Key.Back) && !textBoxActive && _selectedAnnotation is not null)
+        else if ((e.Key == Key.Delete || e.Key == Key.Back) && !textBoxActive && _selectedAnnotations.Count > 0)
         {
-            DeleteAnnotation(_selectedAnnotation);
+            DeleteSelectedAnnotations();
             e.Handled = true;
         }
     }
@@ -240,91 +246,147 @@ public partial class EditorWindow : Window
         _undoStack.Pop().Invoke();
     }
 
-    private void SelectAnnotation(FrameworkElement? root)
+    private void ClearSelection()
     {
-        if (_selectedAnnotation is not null && _selectionOutlines.TryGetValue(_selectedAnnotation, out var previousOutline))
+        foreach (var root in _selectedAnnotations)
         {
-            previousOutline.Visibility = Visibility.Collapsed;
+            if (_selectionOutlines.TryGetValue(root, out var outline))
+            {
+                outline.Visibility = Visibility.Collapsed;
+            }
         }
 
-        _selectedAnnotation = root;
+        _selectedAnnotations.Clear();
+    }
 
-        if (root is not null && _selectionOutlines.TryGetValue(root, out var outline))
+    private void SelectOnly(FrameworkElement root)
+    {
+        ClearSelection();
+        AddToSelection(root);
+    }
+
+    private void AddToSelection(FrameworkElement root)
+    {
+        if (_selectedAnnotations.Add(root) && _selectionOutlines.TryGetValue(root, out var outline))
         {
             outline.Visibility = Visibility.Visible;
         }
     }
 
-    private void DeleteAnnotation(FrameworkElement root)
+    /// <summary>
+    /// Selects every annotation whose bounds intersect <paramref name="marquee"/> —
+    /// used after a rubber-band drag with the select tool.
+    /// </summary>
+    private void SelectWithinMarquee(Rect marquee)
     {
-        int index = PreviewCanvas.Children.IndexOf(root);
-        if (index < 0)
+        foreach (var root in PreviewCanvas.Children.OfType<FrameworkElement>())
+        {
+            if (!_annotationPayloads.ContainsKey(root))
+            {
+                continue;
+            }
+
+            var bounds = new Rect(Canvas.GetLeft(root), Canvas.GetTop(root), root.Width, root.Height);
+            if (marquee.IntersectsWith(bounds))
+            {
+                AddToSelection(root);
+            }
+        }
+    }
+
+    private void DeleteSelectedAnnotations()
+    {
+        if (_selectedAnnotations.Count == 0)
         {
             return;
         }
 
-        PreviewCanvas.Children.RemoveAt(index);
-        if (ReferenceEquals(_selectedAnnotation, root))
+        var restoreEntries = new List<(FrameworkElement Root, int Index)>();
+        foreach (var root in _selectedAnnotations.ToList())
         {
-            _selectedAnnotation = null;
+            int index = PreviewCanvas.Children.IndexOf(root);
+            if (index < 0)
+            {
+                continue;
+            }
+
+            restoreEntries.Add((root, index));
+            PreviewCanvas.Children.RemoveAt(index);
         }
+
+        _selectedAnnotations.Clear();
 
         PushUndo(() =>
         {
-            PreviewCanvas.Children.Insert(index, root);
+            foreach (var (root, index) in restoreEntries.OrderBy(entry => entry.Index))
+            {
+                PreviewCanvas.Children.Insert(Math.Min(index, PreviewCanvas.Children.Count), root);
+            }
+
             RefreshClipboard();
         });
 
         RefreshClipboard();
     }
 
-    private void CopySelectedAnnotation()
+    private void CopySelectedAnnotations()
     {
-        if (_selectedAnnotation is not null && _annotationPayloads.TryGetValue(_selectedAnnotation, out var payload))
-        {
-            _annotationClipboard = payload;
-            _pasteCascade.Reset();
-        }
-    }
+        var payloads = _selectedAnnotations
+            .Select(root => _annotationPayloads.TryGetValue(root, out var payload) ? payload : null)
+            .Where(payload => payload is not null)
+            .Select(payload => payload!)
+            .ToList();
 
-    private void CutSelectedAnnotation()
-    {
-        if (_selectedAnnotation is null)
+        if (payloads.Count == 0)
         {
             return;
         }
 
-        CopySelectedAnnotation();
-        DeleteAnnotation(_selectedAnnotation);
+        _annotationClipboard = payloads;
+        _pasteCascade.Reset();
     }
 
-    private void PasteAnnotation()
+    private void CutSelectedAnnotations()
     {
-        if (_annotationClipboard is null)
+        if (_selectedAnnotations.Count == 0)
+        {
+            return;
+        }
+
+        CopySelectedAnnotations();
+        DeleteSelectedAnnotations();
+    }
+
+    private void PasteAnnotations()
+    {
+        if (_annotationClipboard is not { Count: > 0 } payloads)
         {
             return;
         }
 
         double offset = _pasteCascade.NextOffset(PasteOffset);
+        ClearSelection();
 
-        FrameworkElement? pasted = _annotationClipboard switch
+        foreach (var payload in payloads)
         {
-            RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color),
-            ArrowPayload a => AddArrowAnnotation(
-                new Point(a.Start.X + offset, a.Start.Y + offset),
-                new Point(a.End.X + offset, a.End.Y + offset),
-                a.Color),
-            TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + offset, t.Position.Y + offset), t.Color),
-            MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, offset)),
-            _ => null,
-        };
+            FrameworkElement? pasted = payload switch
+            {
+                RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color),
+                ArrowPayload a => AddArrowAnnotation(
+                    new Point(a.Start.X + offset, a.Start.Y + offset),
+                    new Point(a.End.X + offset, a.End.Y + offset),
+                    a.Color),
+                TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + offset, t.Position.Y + offset), t.Color),
+                MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, offset)),
+                _ => null,
+            };
 
-        if (pasted is null)
-        {
-            return;
+            if (pasted is not null)
+            {
+                AddToSelection(pasted);
+            }
         }
 
-        SelectAnnotation(pasted);
         RefreshClipboard();
     }
 
@@ -348,9 +410,22 @@ public partial class EditorWindow : Window
     {
         // Only reached when the click lands on empty canvas: existing annotations
         // mark their own MouseLeftButtonDown as handled, so this never fires for them.
-        SelectAnnotation(null);
+        ClearSelection();
 
         var position = e.GetPosition(PreviewCanvas);
+
+        if (_activeTool == Tool.Select)
+        {
+            _dragStart = position;
+            _isDragging = true;
+            PreviewCanvas.CaptureMouse();
+            Canvas.SetLeft(SelectionMarquee, position.X);
+            Canvas.SetTop(SelectionMarquee, position.Y);
+            SelectionMarquee.Width = 0;
+            SelectionMarquee.Height = 0;
+            SelectionMarquee.Visibility = Visibility.Visible;
+            return;
+        }
 
         if (_activeTool == Tool.Text)
         {
@@ -383,6 +458,16 @@ public partial class EditorWindow : Window
 
         var current = e.GetPosition(PreviewCanvas);
 
+        if (_activeTool == Tool.Select)
+        {
+            var marqueeRect = NormalizedRect(_dragStart, current);
+            Canvas.SetLeft(SelectionMarquee, marqueeRect.X);
+            Canvas.SetTop(SelectionMarquee, marqueeRect.Y);
+            SelectionMarquee.Width = marqueeRect.Width;
+            SelectionMarquee.Height = marqueeRect.Height;
+            return;
+        }
+
         if (_activeTool == Tool.Arrow)
         {
             PreviewLine.X2 = current.X;
@@ -406,10 +491,18 @@ public partial class EditorWindow : Window
 
         _isDragging = false;
         PreviewCanvas.ReleaseMouseCapture();
-        PreviewRect.Visibility = Visibility.Collapsed;
-        PreviewLine.Visibility = Visibility.Collapsed;
 
         var current = e.GetPosition(PreviewCanvas);
+
+        if (_activeTool == Tool.Select)
+        {
+            SelectionMarquee.Visibility = Visibility.Collapsed;
+            SelectWithinMarquee(NormalizedRect(_dragStart, current));
+            return;
+        }
+
+        PreviewRect.Visibility = Visibility.Collapsed;
+        PreviewLine.Visibility = Visibility.Collapsed;
 
         if (_activeTool == Tool.Arrow)
         {
@@ -668,6 +761,9 @@ public partial class EditorWindow : Window
     /// captured bitmap — it stays a live overlay and is only flattened in when
     /// rendering the clipboard/save composite.
     ///
+    /// If this annotation is part of the current multi-selection when a drag on its
+    /// move-area starts, every other selected annotation moves along with it.
+    ///
     /// By default resizing adjusts <paramref name="visual"/>'s Width/Height directly.
     /// Pass <paramref name="onResizeDrag"/> (plus <paramref name="onResizeBegin"/>/
     /// <paramref name="onResizeUndo"/>) to override that — used by arrows, whose
@@ -723,21 +819,26 @@ public partial class EditorWindow : Window
         PushUndo(() =>
         {
             PreviewCanvas.Children.Remove(root);
-            if (ReferenceEquals(_selectedAnnotation, root))
-            {
-                _selectedAnnotation = null;
-            }
-
+            _selectedAnnotations.Remove(root);
             RefreshClipboard();
         });
 
         Point? moveDragStart = null;
-        Point moveOriginalPosition = default;
+        var moveOriginalPositions = new Dictionary<FrameworkElement, Point>();
         moveArea.MouseLeftButtonDown += (_, e) =>
         {
-            SelectAnnotation(root);
+            if (!_selectedAnnotations.Contains(root))
+            {
+                SelectOnly(root);
+            }
+
             moveDragStart = e.GetPosition(PreviewCanvas);
-            moveOriginalPosition = new Point(Canvas.GetLeft(root), Canvas.GetTop(root));
+            moveOriginalPositions.Clear();
+            foreach (var selected in _selectedAnnotations)
+            {
+                moveOriginalPositions[selected] = new Point(Canvas.GetLeft(selected), Canvas.GetTop(selected));
+            }
+
             moveArea.CaptureMouse();
             e.Handled = true;
         };
@@ -749,9 +850,13 @@ public partial class EditorWindow : Window
             }
 
             var current = e.GetPosition(PreviewCanvas);
-            Canvas.SetLeft(root, Canvas.GetLeft(root) + (current.X - start.X));
-            Canvas.SetTop(root, Canvas.GetTop(root) + (current.Y - start.Y));
-            moveDragStart = current;
+            double totalDx = current.X - start.X;
+            double totalDy = current.Y - start.Y;
+            foreach (var (selected, original) in moveOriginalPositions)
+            {
+                Canvas.SetLeft(selected, original.X + totalDx);
+                Canvas.SetTop(selected, original.Y + totalDy);
+            }
         };
         moveArea.MouseLeftButtonUp += (_, e) =>
         {
@@ -763,11 +868,15 @@ public partial class EditorWindow : Window
             moveDragStart = null;
             moveArea.ReleaseMouseCapture();
 
-            var restorePosition = moveOriginalPosition;
+            var restorePositions = new Dictionary<FrameworkElement, Point>(moveOriginalPositions);
             PushUndo(() =>
             {
-                Canvas.SetLeft(root, restorePosition.X);
-                Canvas.SetTop(root, restorePosition.Y);
+                foreach (var (selected, original) in restorePositions)
+                {
+                    Canvas.SetLeft(selected, original.X);
+                    Canvas.SetTop(selected, original.Y);
+                }
+
                 RefreshClipboard();
             });
             RefreshClipboard();
@@ -777,7 +886,11 @@ public partial class EditorWindow : Window
         Size resizeOriginalSize = default;
         resizeHandle.MouseLeftButtonDown += (_, e) =>
         {
-            SelectAnnotation(root);
+            if (!_selectedAnnotations.Contains(root))
+            {
+                SelectOnly(root);
+            }
+
             resizeDragStart = e.GetPosition(PreviewCanvas);
             resizeOriginalSize = new Size(visual.Width, visual.Height);
             onResizeBegin?.Invoke();

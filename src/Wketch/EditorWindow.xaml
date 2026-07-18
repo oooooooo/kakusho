@@ -8,6 +8,10 @@
     <DockPanel>
         <ToolBarTray DockPanel.Dock="Top">
             <ToolBar>
+                <ToggleButton Name="SelectToolButton" Click="OnToolButtonClick" ToolTip="範囲選択">
+                    <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2" StrokeDashArray="3 2"
+                          Data="M2,2 L18,2 L18,16 L2,16 Z"/>
+                </ToggleButton>
                 <ToggleButton Name="RectangleToolButton" Click="OnToolButtonClick" ToolTip="四角">
                     <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
                           Data="M2,2 L18,2 L18,16 L2,16 Z"/>
@@ -18,7 +22,7 @@
                           Data="M2,18 L18,2 M18,2 L18,9 M18,2 L11,2"/>
                 </ToggleButton>
                 <ToggleButton Name="TextToolButton" Click="OnToolButtonClick" ToolTip="文字">
-                    <Viewbox Width="36" Height="36" Stretch="Fill">
+                    <Viewbox Width="36" Height="36" Stretch="Uniform">
                         <TextBlock Text="A" FontWeight="Bold"/>
                     </Viewbox>
                 </ToggleButton>
@@ -83,6 +87,13 @@
                           StrokeThickness="4"
                           IsHitTestVisible="False"
                           Visibility="Collapsed"/>
+                    <Rectangle Name="SelectionMarquee"
+                               Stroke="DeepSkyBlue"
+                               StrokeThickness="1"
+                               StrokeDashArray="4 2"
+                               Fill="#332299FF"
+                               IsHitTestVisible="False"
+                               Visibility="Collapsed"/>
                 </Canvas>
             </Grid>
         </ScrollViewer>
