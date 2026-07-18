@@ -30,13 +30,19 @@ public partial class EditorWindow : Window
         Mosaic,
     }
 
+    private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color);
+    private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color);
+    private sealed record TextPayload(string Text, Point Position, System.Drawing.Color Color);
+    private sealed record MosaicPayload(Rect Rect);
+
     private const int AnnotationThickness = 8;
     private const int ArrowThickness = AnnotationThickness;
     private const double ArrowHeadLength = ArrowThickness * 2 * 1.2;
     private const double ArrowHeadWidth = ArrowThickness * 3 * 1.2;
     private const int MosaicBlockSize = 12;
-    private const double TextFontSize = 24;
+    private const double TextFontSize = 48;
     private const double ResizeHandleSize = 14;
+    private const double PasteOffset = 24;
 
     private readonly System.Drawing.Bitmap _bitmap;
     private readonly string _fileNamePrefix;
@@ -53,6 +59,8 @@ public partial class EditorWindow : Window
 
     private FrameworkElement? _selectedAnnotation;
     private readonly Dictionary<FrameworkElement, System.Windows.Shapes.Rectangle> _selectionOutlines = new();
+    private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
+    private object? _annotationClipboard;
     private readonly Stack<Action> _undoStack = new();
 
     public EditorWindow(System.Drawing.Bitmap bitmap, string fileNamePrefix)
@@ -185,17 +193,34 @@ public partial class EditorWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        bool textBoxActive = _activeTextBox is not null;
+
         if (ctrl && (e.Key == Key.S || e.Key == Key.E))
         {
             SaveToFile();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.Z && _activeTextBox is null)
+        else if (ctrl && e.Key == Key.Z && !textBoxActive)
         {
             Undo();
             e.Handled = true;
         }
-        else if (e.Key == Key.Delete && _activeTextBox is null && _selectedAnnotation is not null)
+        else if (ctrl && e.Key == Key.C && !textBoxActive && _selectedAnnotation is not null)
+        {
+            CopySelectedAnnotation();
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.X && !textBoxActive && _selectedAnnotation is not null)
+        {
+            CutSelectedAnnotation();
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.V && !textBoxActive)
+        {
+            PasteAnnotation();
+            e.Handled = true;
+        }
+        else if ((e.Key == Key.Delete || e.Key == Key.Back) && !textBoxActive && _selectedAnnotation is not null)
         {
             DeleteAnnotation(_selectedAnnotation);
             e.Handled = true;
@@ -251,6 +276,50 @@ public partial class EditorWindow : Window
 
         RefreshClipboard();
     }
+
+    private void CopySelectedAnnotation()
+    {
+        if (_selectedAnnotation is not null && _annotationPayloads.TryGetValue(_selectedAnnotation, out var payload))
+        {
+            _annotationClipboard = payload;
+        }
+    }
+
+    private void CutSelectedAnnotation()
+    {
+        if (_selectedAnnotation is null)
+        {
+            return;
+        }
+
+        CopySelectedAnnotation();
+        DeleteAnnotation(_selectedAnnotation);
+    }
+
+    private void PasteAnnotation()
+    {
+        FrameworkElement? pasted = _annotationClipboard switch
+        {
+            RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, PasteOffset), r.Color),
+            ArrowPayload a => AddArrowAnnotation(
+                new Point(a.Start.X + PasteOffset, a.Start.Y + PasteOffset),
+                new Point(a.End.X + PasteOffset, a.End.Y + PasteOffset),
+                a.Color),
+            TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + PasteOffset, t.Position.Y + PasteOffset), t.Color),
+            MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, PasteOffset)),
+            _ => null,
+        };
+
+        if (pasted is null)
+        {
+            return;
+        }
+
+        SelectAnnotation(pasted);
+        RefreshClipboard();
+    }
+
+    private static Rect Offset(Rect rect, double delta) => new(rect.X + delta, rect.Y + delta, rect.Width, rect.Height);
 
     private void SaveToFile()
     {
@@ -450,7 +519,7 @@ public partial class EditorWindow : Window
         PreviewCanvas.Children.Remove(textBox);
     }
 
-    private void AddRectangleAnnotation(Rect rect, System.Drawing.Color color)
+    private FrameworkElement AddRectangleAnnotation(Rect rect, System.Drawing.Color color)
     {
         var visual = new System.Windows.Shapes.Rectangle
         {
@@ -458,52 +527,88 @@ public partial class EditorWindow : Window
             StrokeThickness = AnnotationThickness,
             Fill = System.Windows.Media.Brushes.Transparent,
         };
-        AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
+        var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
+        _annotationPayloads[root] = new RectanglePayload(rect, color);
+        return root;
     }
 
-    private void AddArrowAnnotation(Point start, Point end, System.Drawing.Color color)
+    /// <summary>
+    /// Unlike the other annotation types, an arrow's resize handle doesn't scale its
+    /// bounding box (that would also scale the shaft/head thickness); it instead
+    /// moves the tip (<c>currentEnd</c>) and rebuilds the geometry from scratch each
+    /// time with the same fixed thickness/head-size constants.
+    /// </summary>
+    private FrameworkElement AddArrowAnnotation(Point start, Point end, System.Drawing.Color color)
     {
-        // Computed from the exact tight bounding box of the arrow's own points (not a
-        // heuristic padding guess), so Path.Stretch=Fill below is a no-op 1:1 mapping
-        // at creation time — any mismatch there is what previously let Stretch=Fill
-        // silently distort the shape and made the arrow look longer than dragged.
-        var points = Wketch.ArrowGeometry.Compute(
-            start.X, start.Y, end.X, end.Y, ArrowThickness, ArrowHeadLength, ArrowHeadWidth);
-        var (minX, minY, maxX, maxY) = Wketch.ArrowGeometry.BoundingBox(points);
-
-        Point Local(int i) => new(points[i].X - minX, points[i].Y - minY);
-
-        var shaftFigure = new System.Windows.Media.PathFigure(
-            Local(0),
-            new System.Windows.Media.PathSegment[]
-            {
-                new System.Windows.Media.LineSegment(Local(1), true),
-                new System.Windows.Media.LineSegment(Local(2), true),
-                new System.Windows.Media.LineSegment(Local(3), true),
-            },
-            true);
-
-        var headFigure = new System.Windows.Media.PathFigure(
-            Local(ArrowGeometry.TipIndex),
-            new System.Windows.Media.PathSegment[]
-            {
-                new System.Windows.Media.LineSegment(Local(5), true),
-                new System.Windows.Media.LineSegment(Local(6), true),
-            },
-            true);
-
-        var geometry = new System.Windows.Media.PathGeometry(new[] { shaftFigure, headFigure });
-        var visual = new System.Windows.Shapes.Path
+        var path = new System.Windows.Shapes.Path
         {
-            Data = geometry,
             Fill = ColorBrush(color),
-            Stretch = System.Windows.Media.Stretch.Fill,
+            Stretch = System.Windows.Media.Stretch.None,
         };
 
-        AddAnnotation(visual, maxX - minX, maxY - minY, new Point(minX, minY));
+        var currentEnd = end;
+        var undoEnd = end;
+        Grid? root = null;
+
+        (double Width, double Height, Point Position) Rebuild()
+        {
+            var points = ArrowGeometry.Compute(start.X, start.Y, currentEnd.X, currentEnd.Y, ArrowThickness, ArrowHeadLength, ArrowHeadWidth);
+            var (minX, minY, maxX, maxY) = ArrowGeometry.BoundingBox(points);
+
+            Point Local(int i) => new(points[i].X - minX, points[i].Y - minY);
+
+            var shaftFigure = new System.Windows.Media.PathFigure(
+                Local(0),
+                new System.Windows.Media.PathSegment[]
+                {
+                    new System.Windows.Media.LineSegment(Local(1), true),
+                    new System.Windows.Media.LineSegment(Local(2), true),
+                    new System.Windows.Media.LineSegment(Local(3), true),
+                },
+                true);
+
+            var headFigure = new System.Windows.Media.PathFigure(
+                Local(ArrowGeometry.TipIndex),
+                new System.Windows.Media.PathSegment[]
+                {
+                    new System.Windows.Media.LineSegment(Local(5), true),
+                    new System.Windows.Media.LineSegment(Local(6), true),
+                },
+                true);
+
+            path.Data = new System.Windows.Media.PathGeometry(new[] { shaftFigure, headFigure });
+            double width = maxX - minX;
+            double height = maxY - minY;
+            path.Width = width;
+            path.Height = height;
+            return (width, height, new Point(minX, minY));
+        }
+
+        var (initialWidth, initialHeight, initialPosition) = Rebuild();
+
+        root = (Grid)AddAnnotation(
+            path, initialWidth, initialHeight, initialPosition,
+            onResizeBegin: () => undoEnd = currentEnd,
+            onResizeDrag: (dx, dy) =>
+            {
+                currentEnd = new Point(currentEnd.X + dx, currentEnd.Y + dy);
+                var (_, _, pos) = Rebuild();
+                Canvas.SetLeft(root!, pos.X);
+                Canvas.SetTop(root!, pos.Y);
+            },
+            onResizeUndo: () =>
+            {
+                currentEnd = undoEnd;
+                var (_, _, pos) = Rebuild();
+                Canvas.SetLeft(root!, pos.X);
+                Canvas.SetTop(root!, pos.Y);
+            });
+
+        _annotationPayloads[root] = new ArrowPayload(start, end, color);
+        return root;
     }
 
-    private void AddMosaicAnnotation(Rect rect)
+    private FrameworkElement? AddMosaicAnnotation(Rect rect)
     {
         var bounds = new System.Drawing.Rectangle(0, 0, _bitmap.Width, _bitmap.Height);
         var area = System.Drawing.Rectangle.Intersect(
@@ -511,7 +616,7 @@ public partial class EditorWindow : Window
             bounds);
         if (area.Width <= 0 || area.Height <= 0)
         {
-            return;
+            return null;
         }
 
         var cropped = new CroppedBitmap(_baseImageSource, new Int32Rect(area.X, area.Y, area.Width, area.Height));
@@ -520,10 +625,12 @@ public partial class EditorWindow : Window
         var visual = new Image { Source = pixelated, Stretch = System.Windows.Media.Stretch.Fill };
         System.Windows.Media.RenderOptions.SetBitmapScalingMode(visual, System.Windows.Media.BitmapScalingMode.NearestNeighbor);
 
-        AddAnnotation(visual, area.Width, area.Height, new Point(area.X, area.Y));
+        var root = AddAnnotation(visual, area.Width, area.Height, new Point(area.X, area.Y));
+        _annotationPayloads[root] = new MosaicPayload(new Rect(area.X, area.Y, area.Width, area.Height));
+        return root;
     }
 
-    private void AddTextAnnotation(string text, Point position, System.Drawing.Color color)
+    private FrameworkElement AddTextAnnotation(string text, Point position, System.Drawing.Color color)
     {
         var textBlock = new TextBlock
         {
@@ -536,7 +643,9 @@ public partial class EditorWindow : Window
         var naturalSize = textBlock.DesiredSize;
 
         var viewbox = new Viewbox { Child = textBlock, Stretch = System.Windows.Media.Stretch.Fill };
-        AddAnnotation(viewbox, Math.Max(naturalSize.Width, 1), Math.Max(naturalSize.Height, 1), position);
+        var root = AddAnnotation(viewbox, Math.Max(naturalSize.Width, 1), Math.Max(naturalSize.Height, 1), position);
+        _annotationPayloads[root] = new TextPayload(text, position, color);
+        return root;
     }
 
     /// <summary>
@@ -545,8 +654,17 @@ public partial class EditorWindow : Window
     /// bottom-right corner. <paramref name="visual"/> is never baked into the
     /// captured bitmap — it stays a live overlay and is only flattened in when
     /// rendering the clipboard/save composite.
+    ///
+    /// By default resizing adjusts <paramref name="visual"/>'s Width/Height directly.
+    /// Pass <paramref name="onResizeDrag"/> (plus <paramref name="onResizeBegin"/>/
+    /// <paramref name="onResizeUndo"/>) to override that — used by arrows, whose
+    /// shaft/head thickness must not scale with the bounding box.
     /// </summary>
-    private void AddAnnotation(FrameworkElement visual, double width, double height, Point position)
+    private FrameworkElement AddAnnotation(
+        FrameworkElement visual, double width, double height, Point position,
+        Action? onResizeBegin = null,
+        Action<double, double>? onResizeDrag = null,
+        Action? onResizeUndo = null)
     {
         visual.Width = width;
         visual.Height = height;
@@ -649,6 +767,7 @@ public partial class EditorWindow : Window
             SelectAnnotation(root);
             resizeDragStart = e.GetPosition(PreviewCanvas);
             resizeOriginalSize = new Size(visual.Width, visual.Height);
+            onResizeBegin?.Invoke();
             resizeHandle.CaptureMouse();
             e.Handled = true;
         };
@@ -660,8 +779,19 @@ public partial class EditorWindow : Window
             }
 
             var current = e.GetPosition(PreviewCanvas);
-            visual.Width = Math.Max(8, visual.Width + (current.X - start.X));
-            visual.Height = Math.Max(8, visual.Height + (current.Y - start.Y));
+            double dx = current.X - start.X;
+            double dy = current.Y - start.Y;
+
+            if (onResizeDrag is not null)
+            {
+                onResizeDrag(dx, dy);
+            }
+            else
+            {
+                visual.Width = Math.Max(8, visual.Width + dx);
+                visual.Height = Math.Max(8, visual.Height + dy);
+            }
+
             resizeDragStart = current;
         };
         resizeHandle.MouseLeftButtonUp += (_, e) =>
@@ -671,18 +801,31 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            var restoreSize = resizeOriginalSize;
-            PushUndo(() =>
+            if (onResizeUndo is not null)
             {
-                visual.Width = restoreSize.Width;
-                visual.Height = restoreSize.Height;
-                RefreshClipboard();
-            });
+                PushUndo(() =>
+                {
+                    onResizeUndo();
+                    RefreshClipboard();
+                });
+            }
+            else
+            {
+                var restoreSize = resizeOriginalSize;
+                PushUndo(() =>
+                {
+                    visual.Width = restoreSize.Width;
+                    visual.Height = restoreSize.Height;
+                    RefreshClipboard();
+                });
+            }
 
             resizeDragStart = null;
             resizeHandle.ReleaseMouseCapture();
             RefreshClipboard();
         };
+
+        return root;
     }
 
     private static Rect NormalizedRect(Point a, Point b)

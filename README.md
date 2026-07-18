@@ -87,9 +87,13 @@ custom color.
 
 | Action | How |
 | --- | --- |
-| Delete the selected annotation | `Delete` |
+| Delete the selected annotation | `Delete` or `Backspace` |
+| Cut / copy / paste the selected annotation | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` (paste places a copy offset from the original) |
 | Undo the last add/move/resize/delete | `Ctrl+Z` |
 | Save to a PNG file | `Ctrl+S` / `Ctrl+E`, or the save icon |
+
+Resizing an arrow lengthens/shortens it without changing its shaft or
+arrowhead thickness.
 
 Every edit re-copies the updated image to the clipboard automatically, so you
 can paste the latest version at any time without saving explicitly.

@@ -18,8 +18,9 @@
                           Data="M2,18 L18,2 M18,2 L18,9 M18,2 L11,2"/>
                 </ToggleButton>
                 <ToggleButton Name="TextToolButton" Click="OnToolButtonClick" ToolTip="文字">
-                    <TextBlock Text="A" FontWeight="Bold" FontSize="32" Width="36" Height="36"
-                               TextAlignment="Center" HorizontalAlignment="Center"/>
+                    <Viewbox Width="36" Height="36" Stretch="Uniform">
+                        <TextBlock Text="A" FontWeight="Bold"/>
+                    </Viewbox>
                 </ToggleButton>
                 <ToggleButton Name="MosaicToolButton" Click="OnToolButtonClick" ToolTip="モザイク">
                     <Path Width="36" Height="36" Stretch="Uniform" Fill="Black"
