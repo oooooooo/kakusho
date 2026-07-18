@@ -158,6 +158,7 @@ public partial class EditorWindow : Window
         _currentColor = System.Drawing.ColorTranslator.FromHtml(hex);
         SelectSwatch(button);
         UpdatePreviewColor();
+        RecolorSelectedAnnotations(_currentColor);
     }
 
     private void OnMoreColorClick(object sender, RoutedEventArgs e)
@@ -168,6 +169,107 @@ public partial class EditorWindow : Window
             _currentColor = dialog.Color;
             SelectSwatch(ColorMoreButton);
             UpdatePreviewColor();
+            RecolorSelectedAnnotations(_currentColor);
+        }
+    }
+
+    /// <summary>
+    /// If any annotations are currently selected, clicking a color swatch recolors
+    /// them immediately instead of only affecting annotations drawn from now on.
+    /// Mosaic annotations have no color concept and are left alone.
+    /// </summary>
+    private void RecolorSelectedAnnotations(System.Drawing.Color color)
+    {
+        if (_selectedAnnotations.Count == 0)
+        {
+            return;
+        }
+
+        var previousColors = new Dictionary<FrameworkElement, System.Drawing.Color>();
+        foreach (var root in _selectedAnnotations)
+        {
+            if (_annotationPayloads.TryGetValue(root, out var payload) && TryGetColor(payload, out var oldColor))
+            {
+                previousColors[root] = oldColor;
+                RecolorAnnotation(root, color);
+            }
+        }
+
+        if (previousColors.Count == 0)
+        {
+            return;
+        }
+
+        PushUndo(() =>
+        {
+            foreach (var (root, oldColor) in previousColors)
+            {
+                RecolorAnnotation(root, oldColor);
+            }
+
+            RefreshClipboard();
+        });
+
+        RefreshClipboard();
+    }
+
+    private void RecolorAnnotation(FrameworkElement root, System.Drawing.Color color)
+    {
+        if (root is not Grid grid || grid.Children.Count == 0 || !_annotationPayloads.TryGetValue(root, out var payload))
+        {
+            return;
+        }
+
+        var brush = ColorBrush(color);
+        var visual = grid.Children[0];
+
+        switch (payload)
+        {
+            case RectanglePayload r:
+                if (visual is System.Windows.Shapes.Rectangle rectVisual)
+                {
+                    rectVisual.Stroke = brush;
+                }
+
+                _annotationPayloads[root] = r with { Color = color };
+                break;
+
+            case ArrowPayload a:
+                if (visual is System.Windows.Shapes.Path arrowPath)
+                {
+                    arrowPath.Fill = brush;
+                }
+
+                _annotationPayloads[root] = a with { Color = color };
+                break;
+
+            case TextPayload t:
+                if (visual is Viewbox { Child: TextBlock textBlock })
+                {
+                    textBlock.Foreground = brush;
+                }
+
+                _annotationPayloads[root] = t with { Color = color };
+                break;
+        }
+    }
+
+    private static bool TryGetColor(object payload, out System.Drawing.Color color)
+    {
+        switch (payload)
+        {
+            case RectanglePayload r:
+                color = r.Color;
+                return true;
+            case ArrowPayload a:
+                color = a.Color;
+                return true;
+            case TextPayload t:
+                color = t.Color;
+                return true;
+            default:
+                color = default;
+                return false;
         }
     }
 
@@ -417,7 +519,10 @@ public partial class EditorWindow : Window
 
         var position = e.GetPosition(PreviewCanvas);
 
-        if (_activeTool == Tool.Select)
+        // Select and Mosaic both start by dragging out an area rather than drawing a
+        // colored shape, so they share the neutral dashed marquee visual instead of
+        // PreviewRect (which is styled to match the rectangle-annotation tool).
+        if (_activeTool is Tool.Select or Tool.Mosaic)
         {
             _dragStart = position;
             _isDragging = true;
@@ -461,7 +566,7 @@ public partial class EditorWindow : Window
 
         var current = e.GetPosition(PreviewCanvas);
 
-        if (_activeTool == Tool.Select)
+        if (_activeTool is Tool.Select or Tool.Mosaic)
         {
             var marqueeRect = NormalizedRect(_dragStart, current);
             Canvas.SetLeft(SelectionMarquee, marqueeRect.X);
@@ -497,10 +602,24 @@ public partial class EditorWindow : Window
 
         var current = e.GetPosition(PreviewCanvas);
 
-        if (_activeTool == Tool.Select)
+        if (_activeTool is Tool.Select or Tool.Mosaic)
         {
             SelectionMarquee.Visibility = Visibility.Collapsed;
-            SelectWithinMarquee(NormalizedRect(_dragStart, current));
+            var marqueeRect = NormalizedRect(_dragStart, current);
+
+            if (_activeTool == Tool.Select)
+            {
+                SelectWithinMarquee(marqueeRect);
+                return;
+            }
+
+            if (marqueeRect.Width < 2 || marqueeRect.Height < 2)
+            {
+                return;
+            }
+
+            AddMosaicAnnotation(marqueeRect);
+            RefreshClipboard();
             return;
         }
 
@@ -524,14 +643,7 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            if (_activeTool == Tool.Rectangle)
-            {
-                AddRectangleAnnotation(rect, _currentColor);
-            }
-            else
-            {
-                AddMosaicAnnotation(rect);
-            }
+            AddRectangleAnnotation(rect, _currentColor);
         }
 
         RefreshClipboard();
