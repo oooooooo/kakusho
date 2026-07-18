@@ -60,7 +60,7 @@ public partial class EditorWindow : Window
     private Point _textInputPosition;
 
     private readonly HashSet<FrameworkElement> _selectedAnnotations = new();
-    private readonly Dictionary<FrameworkElement, System.Windows.Shapes.Rectangle> _selectionOutlines = new();
+    private readonly Dictionary<FrameworkElement, FrameworkElement> _selectionOutlines = new();
     private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
     private List<object>? _annotationClipboard;
     private readonly PasteCascade _pasteCascade = new();
@@ -375,6 +375,14 @@ public partial class EditorWindow : Window
         }
     }
 
+    private void RemoveFromSelection(FrameworkElement root)
+    {
+        if (_selectedAnnotations.Remove(root) && _selectionOutlines.TryGetValue(root, out var outline))
+        {
+            outline.Visibility = Visibility.Collapsed;
+        }
+    }
+
     /// <summary>
     /// Selects every annotation whose bounds intersect <paramref name="marquee"/> —
     /// used after a rubber-band drag with the select tool.
@@ -515,7 +523,12 @@ public partial class EditorWindow : Window
     {
         // Only reached when the click lands on empty canvas: existing annotations
         // mark their own MouseLeftButtonDown as handled, so this never fires for them.
-        ClearSelection();
+        // Shift keeps the existing selection so a shift+marquee-drag adds to it,
+        // mirroring shift+click on an individual annotation.
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) != ModifierKeys.Shift)
+        {
+            ClearSelection();
+        }
 
         var position = e.GetPosition(PreviewCanvas);
 
@@ -911,15 +924,31 @@ public partial class EditorWindow : Window
             Cursor = System.Windows.Input.Cursors.SizeNWSE,
         };
 
-        var selectionOutline = new System.Windows.Shapes.Rectangle
+        // A single fixed stroke color can end up low-contrast against an annotation
+        // of a similar color (e.g. blue against green was hard to spot), so the
+        // selection indicator is "marching ants": two dashed rectangles, black and
+        // white, with offset dash phases so they interleave — visible against any
+        // background color.
+        var selectionOutlineBack = new System.Windows.Shapes.Rectangle
         {
-            Stroke = System.Windows.Media.Brushes.DeepSkyBlue,
+            Stroke = System.Windows.Media.Brushes.Black,
             StrokeThickness = 2,
-            StrokeDashArray = new System.Windows.Media.DoubleCollection { 4, 2 },
+            StrokeDashArray = new System.Windows.Media.DoubleCollection { 4, 4 },
             Fill = System.Windows.Media.Brushes.Transparent,
             IsHitTestVisible = false,
-            Visibility = Visibility.Collapsed,
         };
+        var selectionOutlineFront = new System.Windows.Shapes.Rectangle
+        {
+            Stroke = System.Windows.Media.Brushes.White,
+            StrokeThickness = 2,
+            StrokeDashArray = new System.Windows.Media.DoubleCollection { 4, 4 },
+            StrokeDashOffset = 4,
+            Fill = System.Windows.Media.Brushes.Transparent,
+            IsHitTestVisible = false,
+        };
+        var selectionOutline = new Grid { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        selectionOutline.Children.Add(selectionOutlineBack);
+        selectionOutline.Children.Add(selectionOutlineFront);
 
         var root = new Grid();
         root.Children.Add(visual);
@@ -942,6 +971,24 @@ public partial class EditorWindow : Window
         var moveOriginalPositions = new Dictionary<FrameworkElement, Point>();
         moveArea.MouseLeftButtonDown += (_, e) =>
         {
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
+            {
+                // Shift+click only builds up the selection; it doesn't also start a
+                // drag, since that would move the group on the same click used to
+                // pick it.
+                if (_selectedAnnotations.Contains(root))
+                {
+                    RemoveFromSelection(root);
+                }
+                else
+                {
+                    AddToSelection(root);
+                }
+
+                e.Handled = true;
+                return;
+            }
+
             if (!_selectedAnnotations.Contains(root))
             {
                 SelectOnly(root);
