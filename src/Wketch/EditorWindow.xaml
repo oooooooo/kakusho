@@ -18,7 +18,7 @@
                           Data="M2,18 L18,2 M18,2 L18,9 M18,2 L11,2"/>
                 </ToggleButton>
                 <ToggleButton Name="TextToolButton" Click="OnToolButtonClick" ToolTip="文字">
-                    <Viewbox Width="36" Height="36" Stretch="Uniform">
+                    <Viewbox Width="36" Height="36" Stretch="Fill">
                         <TextBlock Text="A" FontWeight="Bold"/>
                     </Viewbox>
                 </ToggleButton>

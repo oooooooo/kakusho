@@ -61,6 +61,7 @@ public partial class EditorWindow : Window
     private readonly Dictionary<FrameworkElement, System.Windows.Shapes.Rectangle> _selectionOutlines = new();
     private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
     private object? _annotationClipboard;
+    private readonly PasteCascade _pasteCascade = new();
     private readonly Stack<Action> _undoStack = new();
 
     public EditorWindow(System.Drawing.Bitmap bitmap, string fileNamePrefix)
@@ -282,6 +283,7 @@ public partial class EditorWindow : Window
         if (_selectedAnnotation is not null && _annotationPayloads.TryGetValue(_selectedAnnotation, out var payload))
         {
             _annotationClipboard = payload;
+            _pasteCascade.Reset();
         }
     }
 
@@ -298,15 +300,22 @@ public partial class EditorWindow : Window
 
     private void PasteAnnotation()
     {
+        if (_annotationClipboard is null)
+        {
+            return;
+        }
+
+        double offset = _pasteCascade.NextOffset(PasteOffset);
+
         FrameworkElement? pasted = _annotationClipboard switch
         {
-            RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, PasteOffset), r.Color),
+            RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color),
             ArrowPayload a => AddArrowAnnotation(
-                new Point(a.Start.X + PasteOffset, a.Start.Y + PasteOffset),
-                new Point(a.End.X + PasteOffset, a.End.Y + PasteOffset),
+                new Point(a.Start.X + offset, a.Start.Y + offset),
+                new Point(a.End.X + offset, a.End.Y + offset),
                 a.Color),
-            TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + PasteOffset, t.Position.Y + PasteOffset), t.Color),
-            MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, PasteOffset)),
+            TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + offset, t.Position.Y + offset), t.Color),
+            MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, offset)),
             _ => null,
         };
 
@@ -549,13 +558,19 @@ public partial class EditorWindow : Window
         var currentEnd = end;
         var undoEnd = end;
         Grid? root = null;
+        double pad = (Math.Max(ArrowThickness, ArrowHeadWidth) / 2.0) + 2;
 
         (double Width, double Height, Point Position) Rebuild()
         {
             var points = ArrowGeometry.Compute(start.X, start.Y, currentEnd.X, currentEnd.Y, ArrowThickness, ArrowHeadLength, ArrowHeadWidth);
-            var (minX, minY, maxX, maxY) = ArrowGeometry.BoundingBox(points);
 
-            Point Local(int i) => new(points[i].X - minX, points[i].Y - minY);
+            // Deliberately not the tight bounding box of `points`: that box's
+            // extremes flip between the shaft's and the head's corners as the arrow
+            // is shortened or reoriented, which made the container jump position
+            // mid-drag. Bounds derived only from start/currentEnd change smoothly.
+            var (originX, originY, width, height) = ArrowGeometry.StableBounds(start.X, start.Y, currentEnd.X, currentEnd.Y, pad);
+
+            Point Local(int i) => new(points[i].X - originX, points[i].Y - originY);
 
             var shaftFigure = new System.Windows.Media.PathFigure(
                 Local(0),
@@ -577,11 +592,9 @@ public partial class EditorWindow : Window
                 true);
 
             path.Data = new System.Windows.Media.PathGeometry(new[] { shaftFigure, headFigure });
-            double width = maxX - minX;
-            double height = maxY - minY;
             path.Width = width;
             path.Height = height;
-            return (width, height, new Point(minX, minY));
+            return (width, height, new Point(originX, originY));
         }
 
         var (initialWidth, initialHeight, initialPosition) = Rebuild();

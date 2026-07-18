@@ -65,4 +65,26 @@ public static class ArrowGeometry
 
         return (minX, minY, maxX, maxY);
     }
+
+    /// <summary>
+    /// A container box derived only from <paramref name="startX"/>/<paramref name="startY"/>
+    /// and <paramref name="endX"/>/<paramref name="endY"/>, expanded by a fixed
+    /// <paramref name="padding"/> on every side. Deliberately NOT the tight bounding
+    /// box of <see cref="Compute"/>'s points: that box's extremes flip between the
+    /// shaft's and the head's corners as an arrow is shortened or reoriented, which
+    /// made the container's origin jump discontinuously while resizing. Using just
+    /// start/end keeps X and Y each a continuous function of the endpoint position,
+    /// so the annotation no longer appears to move on its own during a resize drag.
+    /// <paramref name="padding"/> must be at least half the largest perpendicular
+    /// extent (shaft thickness or head width) so the shape never gets clipped.
+    /// </summary>
+    public static (double X, double Y, double Width, double Height) StableBounds(
+        double startX, double startY, double endX, double endY, double padding)
+    {
+        double x = System.Math.Min(startX, endX) - padding;
+        double y = System.Math.Min(startY, endY) - padding;
+        double width = System.Math.Abs(endX - startX) + (padding * 2);
+        double height = System.Math.Abs(endY - startY) + (padding * 2);
+        return (x, y, width, height);
+    }
 }

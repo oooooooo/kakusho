@@ -1,9 +1,38 @@
+using System;
 using Wketch;
 
 namespace Wketch.Tests;
 
 public class ArrowGeometryTests
 {
+    private const double Thickness = 8;
+    private const double HeadLength = 19.2;
+    private const double HeadWidth = 28.8;
+
+    [Theory]
+    [InlineData(0, 0, 50, 0)]
+    [InlineData(0, 0, 500, 0)]
+    [InlineData(0, 0, 100, 100)]
+    [InlineData(0, 0, 5, 0)]
+    public void ShaftWidthIsIndependentOfArrowLength(double startX, double startY, double endX, double endY)
+    {
+        var points = ArrowGeometry.Compute(startX, startY, endX, endY, Thickness, HeadLength, HeadWidth);
+        Assert.Equal(Thickness, Distance(points[0], points[3]), precision: 6);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 50, 0)]
+    [InlineData(0, 0, 500, 0)]
+    [InlineData(0, 0, 100, 100)]
+    public void HeadWidthIsIndependentOfArrowLength(double startX, double startY, double endX, double endY)
+    {
+        var points = ArrowGeometry.Compute(startX, startY, endX, endY, Thickness, HeadLength, HeadWidth);
+        Assert.Equal(HeadWidth, Distance(points[5], points[6]), precision: 6);
+    }
+
+    private static double Distance(GeometryPoint a, GeometryPoint b) =>
+        Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
+
     [Theory]
     [InlineData(0, 0, 100, 0)]
     [InlineData(0, 0, 0, 100)]

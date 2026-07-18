@@ -88,7 +88,7 @@ custom color.
 | Action | How |
 | --- | --- |
 | Delete the selected annotation | `Delete` or `Backspace` |
-| Cut / copy / paste the selected annotation | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` (paste places a copy offset from the original) |
+| Cut / copy / paste the selected annotation | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` (repeated `Ctrl+V` cascades further out each time) |
 | Undo the last add/move/resize/delete | `Ctrl+Z` |
 | Save to a PNG file | `Ctrl+S` / `Ctrl+E`, or the save icon |
 
