@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,7 +9,6 @@ using Microsoft.Win32;
 using Point = System.Windows.Point;
 using Rect = System.Windows.Rect;
 using Size = System.Windows.Size;
-using Vector = System.Windows.Vector;
 using Keyboard = System.Windows.Input.Keyboard;
 using ModifierKeys = System.Windows.Input.ModifierKeys;
 using Key = System.Windows.Input.Key;
@@ -50,6 +50,10 @@ public partial class EditorWindow : Window
     private bool _isDragging;
     private TextBox? _activeTextBox;
     private Point _textInputPosition;
+
+    private FrameworkElement? _selectedAnnotation;
+    private readonly Dictionary<FrameworkElement, System.Windows.Shapes.Rectangle> _selectionOutlines = new();
+    private readonly Stack<Action> _undoStack = new();
 
     public EditorWindow(System.Drawing.Bitmap bitmap, string fileNamePrefix)
     {
@@ -186,6 +190,66 @@ public partial class EditorWindow : Window
             SaveToFile();
             e.Handled = true;
         }
+        else if (ctrl && e.Key == Key.Z && _activeTextBox is null)
+        {
+            Undo();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && _activeTextBox is null && _selectedAnnotation is not null)
+        {
+            DeleteAnnotation(_selectedAnnotation);
+            e.Handled = true;
+        }
+    }
+
+    private void PushUndo(Action undo) => _undoStack.Push(undo);
+
+    private void Undo()
+    {
+        if (_undoStack.Count == 0)
+        {
+            return;
+        }
+
+        _undoStack.Pop().Invoke();
+    }
+
+    private void SelectAnnotation(FrameworkElement? root)
+    {
+        if (_selectedAnnotation is not null && _selectionOutlines.TryGetValue(_selectedAnnotation, out var previousOutline))
+        {
+            previousOutline.Visibility = Visibility.Collapsed;
+        }
+
+        _selectedAnnotation = root;
+
+        if (root is not null && _selectionOutlines.TryGetValue(root, out var outline))
+        {
+            outline.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void DeleteAnnotation(FrameworkElement root)
+    {
+        int index = PreviewCanvas.Children.IndexOf(root);
+        if (index < 0)
+        {
+            return;
+        }
+
+        PreviewCanvas.Children.RemoveAt(index);
+        if (ReferenceEquals(_selectedAnnotation, root))
+        {
+            _selectedAnnotation = null;
+        }
+
+        PushUndo(() =>
+        {
+            PreviewCanvas.Children.Insert(index, root);
+            RefreshClipboard();
+        });
+
+        RefreshClipboard();
     }
 
     private void SaveToFile()
@@ -204,6 +268,10 @@ public partial class EditorWindow : Window
 
     private void OnCanvasMouseDown(object sender, MouseButtonEventArgs e)
     {
+        // Only reached when the click lands on empty canvas: existing annotations
+        // mark their own MouseLeftButtonDown as handled, so this never fires for them.
+        SelectAnnotation(null);
+
         var position = e.GetPosition(PreviewCanvas);
 
         if (_activeTool == Tool.Text)
@@ -395,50 +463,32 @@ public partial class EditorWindow : Window
 
     private void AddArrowAnnotation(Point start, Point end, System.Drawing.Color color)
     {
-        double pad = Math.Max(ArrowThickness, ArrowHeadWidth);
-        double left = Math.Min(start.X, end.X) - pad;
-        double top = Math.Min(start.Y, end.Y) - pad;
-        double width = Math.Abs(end.X - start.X) + pad * 2;
-        double height = Math.Abs(end.Y - start.Y) + pad * 2;
+        // Computed from the exact tight bounding box of the arrow's own points (not a
+        // heuristic padding guess), so Path.Stretch=Fill below is a no-op 1:1 mapping
+        // at creation time — any mismatch there is what previously let Stretch=Fill
+        // silently distort the shape and made the arrow look longer than dragged.
+        var points = Wketch.ArrowGeometry.Compute(
+            start.X, start.Y, end.X, end.Y, ArrowThickness, ArrowHeadLength, ArrowHeadWidth);
+        var (minX, minY, maxX, maxY) = Wketch.ArrowGeometry.BoundingBox(points);
 
-        var localStart = new Point(start.X - left, start.Y - top);
-        var localEnd = new Point(end.X - left, end.Y - top);
+        Point Local(int i) => new(points[i].X - minX, points[i].Y - minY);
 
-        var direction = localEnd - localStart;
-        if (direction.Length < 0.001)
-        {
-            direction = new Vector(1, 0);
-        }
-
-        direction.Normalize();
-        var normal = new Vector(-direction.Y, direction.X);
-
-        var baseCenter = localEnd - direction * ArrowHeadLength;
-        var headLeft = baseCenter + normal * (ArrowHeadWidth / 2);
-        var headRight = baseCenter - normal * (ArrowHeadWidth / 2);
-
-        // The whole arrow (shaft + head) is one filled shape with no stroke at all:
-        // the shaft is drawn as a thick quad rather than a stroked line, since
-        // stroking the sharp head triangle would push its tip past localEnd via the
-        // miter join, and stretching the shaft/head as two separate Path elements
-        // (each computing its own bounding box for Stretch=Fill) misaligns them.
-        var shaftHalfWidth = normal * (ArrowThickness / 2.0);
         var shaftFigure = new System.Windows.Media.PathFigure(
-            localStart + shaftHalfWidth,
+            Local(0),
             new System.Windows.Media.PathSegment[]
             {
-                new System.Windows.Media.LineSegment(baseCenter + shaftHalfWidth, true),
-                new System.Windows.Media.LineSegment(baseCenter - shaftHalfWidth, true),
-                new System.Windows.Media.LineSegment(localStart - shaftHalfWidth, true),
+                new System.Windows.Media.LineSegment(Local(1), true),
+                new System.Windows.Media.LineSegment(Local(2), true),
+                new System.Windows.Media.LineSegment(Local(3), true),
             },
             true);
 
         var headFigure = new System.Windows.Media.PathFigure(
-            localEnd,
+            Local(ArrowGeometry.TipIndex),
             new System.Windows.Media.PathSegment[]
             {
-                new System.Windows.Media.LineSegment(headLeft, true),
-                new System.Windows.Media.LineSegment(headRight, true),
+                new System.Windows.Media.LineSegment(Local(5), true),
+                new System.Windows.Media.LineSegment(Local(6), true),
             },
             true);
 
@@ -450,7 +500,7 @@ public partial class EditorWindow : Window
             Stretch = System.Windows.Media.Stretch.Fill,
         };
 
-        AddAnnotation(visual, width, height, new Point(left, top));
+        AddAnnotation(visual, maxX - minX, maxY - minY, new Point(minX, minY));
     }
 
     private void AddMosaicAnnotation(Rect rect)
@@ -519,19 +569,44 @@ public partial class EditorWindow : Window
             Cursor = System.Windows.Input.Cursors.SizeNWSE,
         };
 
+        var selectionOutline = new System.Windows.Shapes.Rectangle
+        {
+            Stroke = System.Windows.Media.Brushes.DeepSkyBlue,
+            StrokeThickness = 2,
+            StrokeDashArray = new System.Windows.Media.DoubleCollection { 4, 2 },
+            Fill = System.Windows.Media.Brushes.Transparent,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+        };
+
         var root = new Grid();
         root.Children.Add(visual);
         root.Children.Add(moveArea);
         root.Children.Add(resizeHandle);
+        root.Children.Add(selectionOutline);
+        _selectionOutlines[root] = selectionOutline;
 
         Canvas.SetLeft(root, position.X);
         Canvas.SetTop(root, position.Y);
         PreviewCanvas.Children.Add(root);
+        PushUndo(() =>
+        {
+            PreviewCanvas.Children.Remove(root);
+            if (ReferenceEquals(_selectedAnnotation, root))
+            {
+                _selectedAnnotation = null;
+            }
+
+            RefreshClipboard();
+        });
 
         Point? moveDragStart = null;
+        Point moveOriginalPosition = default;
         moveArea.MouseLeftButtonDown += (_, e) =>
         {
+            SelectAnnotation(root);
             moveDragStart = e.GetPosition(PreviewCanvas);
+            moveOriginalPosition = new Point(Canvas.GetLeft(root), Canvas.GetTop(root));
             moveArea.CaptureMouse();
             e.Handled = true;
         };
@@ -556,13 +631,24 @@ public partial class EditorWindow : Window
 
             moveDragStart = null;
             moveArea.ReleaseMouseCapture();
+
+            var restorePosition = moveOriginalPosition;
+            PushUndo(() =>
+            {
+                Canvas.SetLeft(root, restorePosition.X);
+                Canvas.SetTop(root, restorePosition.Y);
+                RefreshClipboard();
+            });
             RefreshClipboard();
         };
 
         Point? resizeDragStart = null;
+        Size resizeOriginalSize = default;
         resizeHandle.MouseLeftButtonDown += (_, e) =>
         {
+            SelectAnnotation(root);
             resizeDragStart = e.GetPosition(PreviewCanvas);
+            resizeOriginalSize = new Size(visual.Width, visual.Height);
             resizeHandle.CaptureMouse();
             e.Handled = true;
         };
@@ -584,6 +670,14 @@ public partial class EditorWindow : Window
             {
                 return;
             }
+
+            var restoreSize = resizeOriginalSize;
+            PushUndo(() =>
+            {
+                visual.Width = restoreSize.Width;
+                visual.Height = restoreSize.Height;
+                RefreshClipboard();
+            });
 
             resizeDragStart = null;
             resizeHandle.ReleaseMouseCapture();

@@ -1,0 +1,68 @@
+namespace Wketch;
+
+public readonly record struct GeometryPoint(double X, double Y);
+
+/// <summary>
+/// Pure point math for the arrow annotation shape (a thick shaft quad plus a
+/// triangular head), kept free of any WPF types so it can be unit tested without
+/// a UI thread. The tip always lands exactly on <paramref name="endX"/>/<paramref name="endY"/>
+/// in <see cref="Compute"/> — no stroke is involved, so there's no miter-join
+/// overshoot past the dragged endpoint.
+/// </summary>
+public static class ArrowGeometry
+{
+    public static GeometryPoint[] Compute(
+        double startX, double startY, double endX, double endY,
+        double thickness, double headLength, double headWidth)
+    {
+        double dx = endX - startX;
+        double dy = endY - startY;
+        double length = System.Math.Sqrt((dx * dx) + (dy * dy));
+        if (length < 0.001)
+        {
+            dx = 1;
+            dy = 0;
+            length = 1;
+        }
+
+        double ux = dx / length;
+        double uy = dy / length;
+        double nx = -uy;
+        double ny = ux;
+
+        double baseX = endX - (ux * headLength);
+        double baseY = endY - (uy * headLength);
+        double halfX = nx * (thickness / 2);
+        double halfY = ny * (thickness / 2);
+        double headHalfX = nx * (headWidth / 2);
+        double headHalfY = ny * (headWidth / 2);
+
+        return new[]
+        {
+            new GeometryPoint(startX + halfX, startY + halfY),
+            new GeometryPoint(baseX + halfX, baseY + halfY),
+            new GeometryPoint(baseX - halfX, baseY - halfY),
+            new GeometryPoint(startX - halfX, startY - halfY),
+            new GeometryPoint(endX, endY),
+            new GeometryPoint(baseX + headHalfX, baseY + headHalfY),
+            new GeometryPoint(baseX - headHalfX, baseY - headHalfY),
+        };
+    }
+
+    /// <summary>Index of the arrow tip within the array <see cref="Compute"/> returns.</summary>
+    public const int TipIndex = 4;
+
+    public static (double MinX, double MinY, double MaxX, double MaxY) BoundingBox(GeometryPoint[] points)
+    {
+        double minX = points[0].X, minY = points[0].Y, maxX = points[0].X, maxY = points[0].Y;
+        foreach (var p in points)
+        {
+            minX = System.Math.Min(minX, p.X);
+            minY = System.Math.Min(minY, p.Y);
+            maxX = System.Math.Max(maxX, p.X);
+            maxY = System.Math.Max(maxY, p.Y);
+        }
+
+        return (minX, minY, maxX, maxY);
+    }
+}

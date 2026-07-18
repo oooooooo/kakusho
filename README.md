@@ -17,6 +17,7 @@ annotation, built as a system-tray WPF app.
 
 - `Wketch.slnx` — solution file
 - `src/Wketch/` — WPF app (`net10.0-windows`)
+- `test/Wketch.Tests/` — xunit tests (currently: arrow annotation geometry)
 
 ## Build & run
 
@@ -75,8 +76,10 @@ default, so you can start drawing immediately without picking a tool first.
 | A | Text | Click to place a caret, type, then `Enter` to commit (`Esc` to cancel) |
 | ▦ | Mosaic | Drag over the image to pixelate that area |
 
-Committed text stays live: click it to drag it around, or drag its
-bottom-right handle to scale it up or down.
+Every annotation (rectangle, arrow, text, mosaic) stays live after it's placed:
+click it to select it, drag it to move it around, or drag its bottom-right
+handle to resize it. None of this is baked into the captured image until you
+save or copy — the final image is only composited at that point.
 
 A color swatch row next to the tools sets the color used by Rectangle/Arrow/Text
 (Mosaic ignores it). The last swatch (`…`) opens a full color picker for any
@@ -84,6 +87,8 @@ custom color.
 
 | Action | How |
 | --- | --- |
+| Delete the selected annotation | `Delete` |
+| Undo the last add/move/resize/delete | `Ctrl+Z` |
 | Save to a PNG file | `Ctrl+S` / `Ctrl+E`, or the save icon |
 
 Every edit re-copies the updated image to the clipboard automatically, so you
