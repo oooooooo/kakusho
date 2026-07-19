@@ -1,0 +1,233 @@
+# CLAUDE.md
+
+Development notes for working on Wketch with Claude Code. For what the app
+does and how to use it, see `README.md` — this file is about *building* it:
+environment quirks, architecture, and hard-won gotchas from the initial
+development session that aren't discoverable by reading the code alone.
+
+## Environment: WSL source, Windows build
+
+This repo's canonical, git-tracked copy lives here in WSL
+(`/home/<user>/work/wketch`). The app is WPF (`net10.0-windows`), so it can
+only be **built, run, and tested on Windows** — never inside WSL/Linux itself.
+
+`dotnet` (SDK, not just runtime) must be installed on the **Windows side**,
+not in WSL. Check with:
+
+```powershell
+powershell.exe -NoProfile -Command 'dotnet --list-sdks'
+```
+
+If missing, install via `winget install --id Microsoft.DotNet.SDK.10 -e
+--accept-package-agreements --accept-source-agreements` (run from
+`powershell.exe`, not WSL).
+
+### Why source isn't built from its WSL path directly
+
+Building directly against the WSL path over UNC (`\\wsl.localhost\<distro>\...`)
+works fine for `dotnet build`. But this session hit **Windows Smart App
+Control** repeatedly blocking *execution* of the freshly-rebuilt, unsigned
+binary — first only `dotnet test` (its xunit test host loads the test DLL via
+reflection, which Smart App Control treats with more suspicion than a plain
+EXE launch), then eventually the main `Wketch.exe` itself, crashing with:
+
+```
+Application Error / .NET Runtime: "The process was terminated due to an
+unhandled exception" — actually a Code Integrity block, not a real .NET crash.
+```
+
+Check via:
+
+```powershell
+powershell.exe -NoProfile -Command 'Get-MpComputerStatus | Select-Object SmartAppControlState'
+powershell.exe -NoProfile -Command 'Get-WinEvent -FilterHashtable @{LogName="Microsoft-Windows-CodeIntegrity/Operational"} -MaxEvents 5'
+```
+
+**Workaround that has worked reliably**: mirror `src/` and `test/` to a local
+Windows path (`C:\wketch-local` in this session) before every build, and
+build/run/test from *there* instead of the UNC path:
+
+```powershell
+robocopy "\\wsl.localhost\<distro>\path\to\wketch\src" "C:\wketch-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS
+robocopy "\\wsl.localhost\<distro>\path\to\wketch\test" "C:\wketch-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS
+```
+
+`C:\wketch-local` is a disposable build mirror, not tracked by git — don't
+edit files there directly; always edit the WSL copy and re-sync. This isn't a
+100% guarantee (local-path execution got blocked once too during this
+session), but it's meaningfully more reliable than the UNC path. If Smart App
+Control blocks something again, check its state/event log as above before
+assuming it's a real bug — don't waste time debugging code that isn't broken.
+
+Turning Smart App Control off is possible (Windows Security → App & browser
+control → Smart App Control settings → Off) but **irreversible without a
+clean Windows reinstall** and reduces system-wide security — never do this
+without the user explicitly asking for it.
+
+### Standard commands (from WSL, via Bash tool)
+
+Always stop any running instance first (an open process locks the exe/dll for
+the next build):
+
+```bash
+powershell.exe -NoProfile -Command 'Stop-Process -Name Wketch -Force -ErrorAction SilentlyContinue; robocopy "\\wsl.localhost\<distro>\...\src" "C:\wketch-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\test" "C:\wketch-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS; dotnet build "C:\wketch-local\Wketch.slnx"'
+
+powershell.exe -NoProfile -Command 'dotnet test "C:\wketch-local\test\Wketch.Tests\Wketch.Tests.csproj"'
+
+powershell.exe -NoProfile -Command 'Start-Process "C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows\Wketch.exe"; Start-Sleep -Seconds 2; Get-Process Wketch -ErrorAction SilentlyContinue | Select-Object Id, Responding, HasExited'
+```
+
+Use single-quotes for the outer bash command and double-quotes inside the
+PowerShell string when a UNC path is involved — bash's own quoting will eat a
+leading `\\` otherwise and silently produce a broken single-backslash path.
+
+Verifying the app actually *works* (not just "builds") generally requires the
+user's own hands — mouse-drag interactions, click-through behavior, and
+Windows-security-policy-dependent behavior can't be driven headlessly from
+here. Don't screenshot the user's live desktop to "verify" a change; it can
+capture unrelated sensitive content in frame. Prefer: build clean + tests
+green + process launches and stays running, then ask the user to check the
+actual interactive behavior.
+
+## Project layout
+
+- `Wketch.slnx` — solution (the `.slnx` XML format, not classic `.sln` — this
+  is what `dotnet new sln` produces by default on the SDK version used here)
+- `src/Wketch/` — the WPF app
+- `test/Wketch.Tests/` — xunit tests, deliberately `net10.0-windows` (not
+  plain `net10.0`) — a project targeting plain `net10.0` cannot
+  `ProjectReference` a `net10.0-windows` project; the TFMs must match/nest
+
+## Architecture
+
+- **`App.xaml.cs`** — tray-resident entry point. `ShutdownMode =
+  OnExplicitShutdown` (no main window; the app must not exit when a
+  capture/editor window closes). Installs a `DispatcherUnhandledException`
+  handler as a last line of defense — see the DialogResult gotcha below for
+  why this exists.
+- **`HotkeyManager`** — thin wrapper around `RegisterHotKey`/`UnregisterHotKey`
+  via a message-only `HwndSource`. `Register` returns a nullable id (null =
+  another app already owns that combination).
+- **`HotkeyCoordinator`** — owns the two user-configurable hotkeys
+  (capture-now / capture-delayed), persisted via `AppSettings`. Handles the
+  "try new binding, roll back to the old one if registration fails" logic so a
+  failed reassignment never silently leaves a shortcut dead.
+- **`AppSettings`** / **`HotkeyBinding`** — JSON settings at
+  `%APPDATA%\Wketch\settings.json`. `LoadFrom`/`SaveTo` take an explicit path
+  (the parameterless `Load`/`Save` just call those with the real path) so
+  tests can round-trip through a temp file instead of the user's real config.
+- **`TrayIconFactory`** — builds the `NotifyIcon` + context menu; menu labels
+  show the *current* hotkey binding and are refreshed after the settings
+  window closes.
+- **`SettingsWindow`** — click a box, press a key combo, it's registered live
+  (must include a modifier; bare keys are rejected to avoid a global hotkey
+  firing on every keystroke system-wide).
+- **`CaptureController`** — orchestrates one capture: grab the foreground
+  window's title (for the suggested filename — must run *before* any Wketch
+  window steals foreground/title), snapshot the whole virtual screen, show
+  `SelectionOverlayWindow`, react to its completion event.
+- **`ScreenCapture`** — `GetSystemMetrics` for virtual screen bounds,
+  GDI+ `CopyFromScreen` for the actual pixels.
+- **`ActiveWindowInfo`** — `GetForegroundWindow` + `GetWindowText`, sanitized
+  for use as a filename.
+- **`SelectionOverlayWindow`** — full-screen borderless window: shows the
+  pre-captured snapshot as its own background (so drag-selecting doesn't need
+  a live screen feed), dims everything outside the drag rect via a
+  `CombinedGeometry` clip ("spotlight" effect). Shown via `Show()`, **never**
+  `ShowDialog()` — see the DialogResult gotcha below. Fires a
+  `SelectionCompleted` event once (guarded by a `_completed` flag) instead of
+  returning a `DialogResult`.
+- **`CountdownWindow`** — for the delayed-capture path. A small, separate,
+  click-through, real-`AllowsTransparency` window showing just the countdown
+  number. See the "click-through isn't enough" gotcha below for why this
+  exists instead of keeping the big overlay up.
+- **`EditorWindow`** — the annotation editor. Tools: Select (rubber-band
+  marquee, also supports Shift+click to toggle items in/out of a
+  multi-selection), Rectangle, Arrow, Text, Mosaic. Every annotation is a
+  live, movable/resizable WPF overlay (never baked into the captured
+  `Bitmap`) with its own payload record for cut/copy/paste; the final image
+  is only produced by rendering the whole visual tree via
+  `RenderTargetBitmap` at save/copy time. Undo is a `Stack<Action>` of
+  reversal closures pushed by every add/delete/move/resize/recolor.
+- **`ImageUtils`** — `Bitmap` → `BitmapSource` (stamped at 96 DPI so 1 DIP ==
+  1 pixel regardless of system scaling), PNG encoding, and clipboard-setting
+  (sets both the `"PNG"` format for apps that look for it and standard
+  `CF_DIB`/`Bitmap` for everything else, e.g. terminal image-paste bridges).
+- **`ArrowGeometry`** — pure point math (no WPF types) for the arrow shape,
+  kept free of UI dependencies specifically so it's unit-testable. Shaft/head
+  thickness are independent of arrow length by construction (resizing an
+  arrow must not also change its stroke width). `StableBounds` derives the
+  container box only from start/end + a fixed padding — deliberately *not*
+  the tight bounding box of the actual geometry points, because that box's
+  extremes flip between the shaft's and head's own corners as the arrow
+  shortens, which visibly jumped the container mid-resize.
+- **`PasteCascade`** — increments an offset per consecutive paste of the same
+  clipboard payload so repeated Ctrl+V fans out instead of stacking every copy
+  on the same spot; resets when a new item is copied/cut.
+
+## Gotchas that will bite again if forgotten
+
+- **WPF + WinForms in the same project** (`UseWPF` + `UseWindowsForms`, needed
+  for `NotifyIcon`/`ColorDialog`/`SaveFileDialog`) causes type-name collisions
+  once `ImplicitUsings` pulls in both namespaces' global usings:
+  `Application`, `Color`, `Pen`, `KeyEventArgs`, `MouseEventArgs`,
+  `SaveFileDialog`, `Clipboard`, `PixelFormat`, etc. all exist in both. Fix
+  used here: `<ImplicitUsings>disable</ImplicitUsings>` and explicit
+  `using X = Namespace.X;` aliases in every file. Don't re-enable
+  ImplicitUsings without re-auditing every file that touches both namespaces.
+- **GDI+ vs WPF stroke conventions differ.** GDI+'s `Graphics.DrawRectangle`
+  centers the pen on the path (straddles the given rect's edges, extending
+  `thickness/2` both in and out). WPF's `Shapes.Rectangle` insets its
+  geometry so the *entire* stroke stays within the declared Width/Height. Only
+  matters if you mix GDI+ drawing with a WPF preview of the same shape and
+  expect them to line up pixel-for-pixel.
+- **`Path.Stretch="Fill"` recomputes the bounding box from the geometry
+  itself** and remaps *that* onto whatever Width/Height you assigned — if the
+  assigned size doesn't exactly match the geometry's own tight bounds (e.g.
+  from a heuristic padding guess), the shape silently distorts. When you need
+  pixel-exact rendering, compute the geometry in already-correct local
+  coordinates and use `Stretch="None"` instead of relying on Fill to "do the
+  math for you."
+- **An element with no explicit Width/Height (auto-sized to content) always
+  reports `.Width`/`.Height` as `NaN`.** Use `.ActualWidth`/`.ActualHeight`
+  (post-layout) for any bounds/hit-testing math on such elements — this
+  caused rubber-band multi-select to silently select nothing for a while,
+  since `Rect.IntersectsWith` against a NaN-sized rect is always false.
+- **`Window.DialogResult` can only be set on a window currently shown via
+  `ShowDialog()`, and this state can get invalidated by external focus
+  changes** (e.g. the user clicking into another top-level window via a
+  click-through style). Setting it afterward throws `InvalidOperationException`
+  — and if that's not caught anywhere, it crashes the **entire process**, not
+  just the offending window (confirmed via Windows Event Viewer's ".NET
+  Runtime" provider, which shows the real managed stack trace even when the
+  visible symptom looks like a generic crash). Any window that might coexist
+  with — or hand off interaction to — another top-level window should use
+  `Show()` + a completion event instead of `ShowDialog()`/`DialogResult`.
+- **`WS_EX_TRANSPARENT` (click-through) does not fix Z-order.** A topmost,
+  click-through window can still visually sit in front of popups the app
+  underneath opens (e.g. a Chrome dropdown) — hit-testing and rendering order
+  are separate concerns, and fixing one doesn't fix the other. If the user
+  needs to fully interact with another app while a Wketch window is "active"
+  (e.g. during the delayed-capture countdown), hide the interfering window
+  outright rather than trying to make a full-screen overlay click-through.
+- **`WS_EX_LAYERED` is unnecessary for plain click-through** and can behave
+  inconsistently if added to a window that isn't otherwise using
+  `AllowsTransparency`/per-pixel alpha. `WS_EX_TRANSPARENT` alone is what
+  makes Windows return `HTTRANSPARENT` from hit-tests. If you actually need
+  real transparency, use WPF's own `AllowsTransparency="True"` on a small,
+  dedicated window (as `CountdownWindow` does) rather than hand-rolling
+  layered-window flags on a window that wasn't designed for it.
+- **`Get-WinEvent` (Application log, providers `.NET Runtime` and
+  `Application Error`) is the way to get a real managed stack trace** when a
+  WPF app terminates unexpectedly with no visible error — invaluable for
+  diagnosing crashes that happen during interactive testing the assistant
+  can't directly observe.
+
+## Testing conventions
+
+Pure/testable logic is deliberately extracted into small WPF-free classes
+(`ArrowGeometry`, `PasteCascade`, `AppSettings`/`HotkeyBinding`) specifically
+so it can be unit tested without a UI thread or an actual Win32 window. When
+adding new geometry/state-machine-like logic, prefer this pattern over
+burying the logic inside a `Window`'s code-behind where it can only be
+exercised by driving the real UI.
