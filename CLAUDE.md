@@ -136,7 +136,10 @@ actual interactive behavior.
   `CombinedGeometry` clip ("spotlight" effect). Shown via `Show()`, **never**
   `ShowDialog()` — see the DialogResult gotcha below. Fires a
   `SelectionCompleted` event once (guarded by a `_completed` flag) instead of
-  returning a `DialogResult`.
+  returning a `DialogResult`. Completion goes through
+  `CaptureCompletionSequencer` (hide, wait for a real repaint, then notify) so
+  the border/dim never leaks into the capture taken right afterward — see the
+  repaint-race gotcha below.
 - **`CountdownWindow`** — for the delayed-capture path. A small, separate,
   click-through, real-`AllowsTransparency` window showing just the countdown
   number. See the "click-through isn't enough" gotcha below for why this
@@ -222,6 +225,19 @@ actual interactive behavior.
   WPF app terminates unexpectedly with no visible error — invaluable for
   diagnosing crashes that happen during interactive testing the assistant
   can't directly observe.
+- **Closing a window does not mean the screen has been repainted without it.**
+  `SelectionOverlayWindow.Complete` used to call `Close()` and then
+  synchronously invoke `SelectionCompleted`, whose handler
+  (`CaptureController`) immediately did `ScreenCapture.CaptureRegion` via
+  GDI+ `CopyFromScreen`. `CopyFromScreen` reads the desktop compositor's
+  *last presented* frame, and DWM recomposites asynchronously (on its own
+  vsync-driven schedule) — so the capture could win the race and still see
+  the overlay's dashed selection border baked into the screenshot. Fixed by
+  `CaptureCompletionSequencer`: `Hide()` first, then wait a short real delay
+  (a `DispatcherTimer`, ~150ms) before notifying, giving the compositor time
+  to actually produce a frame without the overlay. Any code path that hides
+  a window and immediately screen-captures needs this same
+  hide-then-wait-then-capture ordering, not just hide-then-capture.
 
 ## Testing conventions
 

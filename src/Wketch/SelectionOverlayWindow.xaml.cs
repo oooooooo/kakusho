@@ -23,6 +23,7 @@ public partial class SelectionOverlayWindow : Window
     private DispatcherTimer? _countdownTimer;
     private CountdownWindow? _countdownWindow;
     private bool _completed;
+    private readonly CaptureCompletionSequencer _completionSequencer;
 
     public Rectangle? SelectedRegion { get; private set; }
 
@@ -41,6 +42,7 @@ public partial class SelectionOverlayWindow : Window
         _snapshotBitmap = snapshotBitmap;
         _snapshotBounds = snapshotBounds;
         _delay = delay;
+        _completionSequencer = new CaptureCompletionSequencer(ScheduleAfterDelay);
 
         Left = SystemParameters.VirtualScreenLeft;
         Top = SystemParameters.VirtualScreenTop;
@@ -164,8 +166,24 @@ public partial class SelectionOverlayWindow : Window
         _countdownTimer?.Stop();
         _countdownWindow?.Close();
         SelectedRegion = region;
-        SelectionCompleted?.Invoke(region);
-        Close();
+
+        // Hide (removing the selection border/dim from the screen) and wait for a
+        // real repaint before notifying — otherwise CaptureController's capture,
+        // which runs synchronously from the SelectionCompleted handler, can grab
+        // the screen before the compositor has actually redrawn without this
+        // window, baking the dashed selection border into the captured image.
+        _completionSequencer.Run(Hide, r => SelectionCompleted?.Invoke(r), region, Close);
+    }
+
+    private void ScheduleAfterDelay(Action action, TimeSpan delay)
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Render, Dispatcher) { Interval = delay };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            action();
+        };
+        timer.Start();
     }
 
     private void UpdateSelectionVisual(Rect rect)
