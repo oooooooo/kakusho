@@ -22,6 +22,7 @@
                     Width="120" Height="120"
                     CornerRadius="60"
                     Background="#AA000000"
+                    Opacity="0.5"
                     IsHitTestVisible="False"
                     Visibility="Collapsed">
                 <TextBlock Name="CountdownText"

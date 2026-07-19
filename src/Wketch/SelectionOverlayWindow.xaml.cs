@@ -1,6 +1,8 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Point = System.Windows.Point;
@@ -15,6 +17,16 @@ namespace Wketch;
 
 public partial class SelectionOverlayWindow : Window
 {
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_LAYERED = 0x00080000;
+    private const int WS_EX_TRANSPARENT = 0x00000020;
+
     private readonly System.Drawing.Bitmap _snapshotBitmap;
     private readonly Rectangle _snapshotBounds;
     private readonly TimeSpan _delay;
@@ -110,6 +122,14 @@ public partial class SelectionOverlayWindow : Window
 
     private void StartCountdown(Rect selectionRect, TimeSpan delay)
     {
+        // Let clicks/hover pass through to whatever's underneath during the wait,
+        // so the user can actually open the menu/tooltip/etc. they want captured
+        // instead of being blocked by this full-screen overlay. Keyboard focus can
+        // move away once the user clicks elsewhere, so Escape may stop reaching
+        // this window after that point — there's no in-progress cancel once
+        // click-through starts.
+        EnableClickThrough();
+
         int secondsRemaining = Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds));
 
         Canvas.SetLeft(CountdownBadge, selectionRect.X + (selectionRect.Width / 2) - (CountdownBadge.Width / 2));
@@ -132,6 +152,13 @@ public partial class SelectionOverlayWindow : Window
             }
         };
         _countdownTimer.Start();
+    }
+
+    private void EnableClickThrough()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        int style = GetWindowLong(handle, GWL_EXSTYLE);
+        SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
     }
 
     private void UpdateSelectionVisual(Rect rect)

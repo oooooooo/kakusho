@@ -66,10 +66,13 @@ working, with an error shown in the window. Settings persist to
    becomes a crosshair.
 2. Drag to select a region. Releasing the mouse confirms the selection.
    - For the delayed variant, everything outside the picked region stays
-     dimmed and a countdown badge appears over it, ticking down for 5 seconds
-     before the actual screen capture happens — so you can see exactly what
-     will be captured and how long you have (e.g. to open a menu/tooltip you
-     want included in the shot). `Esc` cancels at any point during the count.
+     dimmed and a semi-transparent countdown badge appears over it, ticking
+     down for 5 seconds before the actual screen capture happens — so you can
+     see exactly what will be captured and how long you have. The overlay
+     becomes click-through as soon as the countdown starts, so you're free to
+     actually interact with the screen (open a menu/tooltip you want
+     included in the shot, etc.) instead of being blocked by it. `Esc` can
+     cancel, but only until you click elsewhere and move focus away.
 3. The Editor window opens with the captured image, and it's copied to the
    clipboard immediately (as PNG — see note below).
 
