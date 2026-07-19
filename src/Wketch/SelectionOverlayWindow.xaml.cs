@@ -39,8 +39,19 @@ public partial class SelectionOverlayWindow : Window
     private Point _dragStart;
     private bool _isDragging;
     private DispatcherTimer? _countdownTimer;
+    private bool _completed;
 
     public Rectangle? SelectedRegion { get; private set; }
+
+    /// <summary>
+    /// Fires once, with the picked region (or null if cancelled), right before the
+    /// window closes itself. Shown non-modally (<see cref="Show"/>, not
+    /// <see cref="ShowDialog"/>) specifically so click-through during the delayed
+    /// countdown can't corrupt WPF's modal-dialog bookkeeping — setting
+    /// DialogResult after the user had clicked into another top-level window (via
+    /// click-through) threw InvalidOperationException and crashed the whole app.
+    /// </summary>
+    public event Action<Rectangle?>? SelectionCompleted;
 
     public SelectionOverlayWindow(System.Drawing.Bitmap snapshotBitmap, Rectangle snapshotBounds, TimeSpan delay = default)
     {
@@ -62,8 +73,7 @@ public partial class SelectionOverlayWindow : Window
         if (e.Key == Key.Escape)
         {
             _countdownTimer?.Stop();
-            SelectedRegion = null;
-            DialogResult = false;
+            Complete(null);
         }
     }
 
@@ -98,8 +108,7 @@ public partial class SelectionOverlayWindow : Window
         var rectDip = NormalizedRect(_dragStart, e.GetPosition(RootGrid));
         if (rectDip.Width < 4 || rectDip.Height < 4)
         {
-            SelectedRegion = null;
-            DialogResult = false;
+            Complete(null);
             return;
         }
 
@@ -111,22 +120,22 @@ public partial class SelectionOverlayWindow : Window
         int pw = (int)Math.Round(rectDip.Width * scaleX);
         int ph = (int)Math.Round(rectDip.Height * scaleY);
 
-        SelectedRegion = new Rectangle(_snapshotBounds.X + px, _snapshotBounds.Y + py, pw, ph);
+        var region = new Rectangle(_snapshotBounds.X + px, _snapshotBounds.Y + py, pw, ph);
 
         if (_delay > TimeSpan.Zero)
         {
             // Keep the dim/spotlight look frozen on the picked region (mouse events
             // stop updating it once _isDragging is false) and count down in place,
             // so the user can see exactly what's about to be captured and when.
-            StartCountdown(rectDip, _delay);
+            StartCountdown(rectDip, region, _delay);
         }
         else
         {
-            DialogResult = true;
+            Complete(region);
         }
     }
 
-    private void StartCountdown(Rect selectionRect, TimeSpan delay)
+    private void StartCountdown(Rect selectionRect, Rectangle region, TimeSpan delay)
     {
         // Let clicks/hover pass through to whatever's underneath during the wait,
         // so the user can actually open the menu/tooltip/etc. they want captured
@@ -150,7 +159,7 @@ public partial class SelectionOverlayWindow : Window
             if (secondsRemaining <= 0)
             {
                 _countdownTimer!.Stop();
-                DialogResult = true;
+                Complete(region);
             }
             else
             {
@@ -158,6 +167,19 @@ public partial class SelectionOverlayWindow : Window
             }
         };
         _countdownTimer.Start();
+    }
+
+    private void Complete(Rectangle? region)
+    {
+        if (_completed)
+        {
+            return;
+        }
+
+        _completed = true;
+        SelectedRegion = region;
+        SelectionCompleted?.Invoke(region);
+        Close();
     }
 
     private void EnableClickThrough()

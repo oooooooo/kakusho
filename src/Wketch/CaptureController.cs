@@ -12,20 +12,23 @@ public sealed class CaptureController
         string sourceAppTitle = ActiveWindowInfo.GetForegroundWindowTitleForFileName();
 
         var snapshotBounds = ScreenCapture.GetVirtualScreenBounds();
-        using var snapshotBitmap = ScreenCapture.CaptureRegion(snapshotBounds);
+        var snapshotBitmap = ScreenCapture.CaptureRegion(snapshotBounds);
 
-        // For a delayed capture, the overlay itself stays up for the whole wait —
-        // dimming everything outside the picked region and showing a countdown —
-        // so by the time ShowDialog() returns, the delay has already elapsed.
+        // Shown non-modally: for a delayed capture the overlay stays up for the
+        // whole wait (dimming everything outside the picked region, showing a
+        // countdown, and becoming click-through), and a modal ShowDialog() doesn't
+        // survive the user clicking into another top-level window during that time.
         var overlay = new SelectionOverlayWindow(snapshotBitmap, snapshotBounds, delay);
-        bool? result = overlay.ShowDialog();
-        if (result != true || overlay.SelectedRegion is not { } selectedRegion)
+        overlay.SelectionCompleted += region =>
         {
-            return;
-        }
-
-        var bitmap = ScreenCapture.CaptureRegion(selectedRegion);
-        var editor = new EditorWindow(bitmap, sourceAppTitle);
-        editor.Show();
+            snapshotBitmap.Dispose();
+            if (region is { } selectedRegion)
+            {
+                var bitmap = ScreenCapture.CaptureRegion(selectedRegion);
+                var editor = new EditorWindow(bitmap, sourceAppTitle);
+                editor.Show();
+            }
+        };
+        overlay.Show();
     }
 }

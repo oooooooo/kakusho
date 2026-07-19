@@ -2,6 +2,7 @@ using System;
 using Application = System.Windows.Application;
 using StartupEventArgs = System.Windows.StartupEventArgs;
 using ExitEventArgs = System.Windows.ExitEventArgs;
+using DispatcherUnhandledExceptionEventArgs = System.Windows.Threading.DispatcherUnhandledExceptionEventArgs;
 using NotifyIcon = System.Windows.Forms.NotifyIcon;
 using ToolTipIcon = System.Windows.Forms.ToolTipIcon;
 
@@ -21,6 +22,11 @@ public partial class App : Application
 
         // Keep running in the tray even when no capture/editor window is open.
         ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+
+        // A bug in one capture/editor/settings window shouldn't take down the
+        // whole tray-resident app. Report it instead of leaving the exception
+        // unhandled, which would otherwise crash the entire process.
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
 
         _captureController = new CaptureController();
 
@@ -65,5 +71,15 @@ public partial class App : Application
         }
 
         base.OnExit(e);
+    }
+
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        e.Handled = true;
+        _trayIcon?.ShowBalloonTip(
+            3000,
+            "Wketch",
+            $"エラーが発生しましたが、アプリは動作を続けます: {e.Exception.Message}",
+            ToolTipIcon.Error);
     }
 }
