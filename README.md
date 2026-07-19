@@ -17,7 +17,7 @@ annotation, built as a system-tray WPF app.
 
 - `Wketch.slnx` — solution file
 - `src/Wketch/` — WPF app (`net10.0-windows`)
-- `test/Wketch.Tests/` — xunit tests (currently: arrow annotation geometry)
+- `test/Wketch.Tests/` — xunit tests (arrow annotation geometry, paste-cascade offsets, hotkey settings)
 
 ## Build & run
 
@@ -45,10 +45,20 @@ The app has no main window — it starts directly in the system tray.
 
 | Action | Shortcut / control |
 | --- | --- |
-| Capture a selected region now | `Ctrl+Shift+S`, or tray icon → "Capture now" |
-| Capture a selected region after a 5s delay | `Ctrl+Shift+D`, or tray icon → "Capture in 5s" |
+| Capture a selected region now | `Ctrl+Shift+S` by default, or tray icon → "Capture now" |
+| Capture a selected region after a 5s delay | `Ctrl+Shift+D` by default, or tray icon → "Capture in 5s" |
 | Cancel region selection | `Esc` |
+| Change either shortcut | Tray icon → "Settings..." |
 | Quit the app | Tray icon → "Exit" |
+
+**Changing shortcuts**: open the tray menu's "Settings..." window, click into
+either shortcut's box, and press the new key combination (it must include at
+least one of Ctrl/Alt/Shift/Win — a bare key would fire on every keystroke
+system-wide). The app tries to register it immediately: if another
+application already owns that combination (or it collides with the other
+Wketch shortcut), registration fails and the previous shortcut is kept
+working, with an error shown in the window. Settings persist to
+`%APPDATA%\Wketch\settings.json`.
 
 **Capture flow**
 

@@ -43,16 +43,28 @@ public sealed class HotkeyManager : IDisposable
         _source.AddHook(WndProc);
     }
 
-    public bool Register(Modifiers modifiers, uint virtualKey, Action callback)
+    /// <summary>
+    /// Registers a global hotkey, returning its id, or null if the combination could
+    /// not be registered (most commonly because another application already owns it).
+    /// </summary>
+    public int? Register(Modifiers modifiers, uint virtualKey, Action callback)
     {
         int id = _nextId++;
         if (!RegisterHotKey(_source.Handle, id, (uint)modifiers, virtualKey))
         {
-            return false;
+            return null;
         }
 
         _handlers[id] = callback;
-        return true;
+        return id;
+    }
+
+    public void Unregister(int id)
+    {
+        if (_handlers.Remove(id))
+        {
+            UnregisterHotKey(_source.Handle, id);
+        }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

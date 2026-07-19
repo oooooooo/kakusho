@@ -13,6 +13,8 @@ public partial class App : Application
     private NotifyIcon? _trayIcon;
     private CaptureController? _captureController;
 
+    public HotkeyCoordinator? HotkeyCoordinator { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -23,26 +25,32 @@ public partial class App : Application
         _captureController = new CaptureController();
 
         _hotkeys = new HotkeyManager();
-        bool captureNowRegistered = _hotkeys.Register(
-            HotkeyManager.Modifiers.Control | HotkeyManager.Modifiers.Shift,
-            VirtualKeys.S,
-            () => _captureController.StartCapture(TimeSpan.Zero));
-        bool captureDelayedRegistered = _hotkeys.Register(
-            HotkeyManager.Modifiers.Control | HotkeyManager.Modifiers.Shift,
-            VirtualKeys.D,
-            () => _captureController.StartCapture(TimeSpan.FromSeconds(5)));
+        HotkeyCoordinator = new HotkeyCoordinator(
+            _hotkeys,
+            onCaptureNow: () => _captureController.StartCapture(TimeSpan.Zero),
+            onCaptureDelayed: () => _captureController.StartCapture(TimeSpan.FromSeconds(5)));
 
-        _trayIcon = TrayIconFactory.Create(
+        Action refreshTrayLabels = () => { };
+        var trayResult = TrayIconFactory.Create(
+            HotkeyCoordinator,
             onCaptureNow: () => _captureController.StartCapture(TimeSpan.Zero),
             onCaptureDelayed: () => _captureController.StartCapture(TimeSpan.FromSeconds(5)),
+            onSettings: () =>
+            {
+                var window = new SettingsWindow(HotkeyCoordinator);
+                window.Closed += (_, _) => refreshTrayLabels();
+                window.Show();
+            },
             onExit: Shutdown);
+        _trayIcon = trayResult.Icon;
+        refreshTrayLabels = trayResult.RefreshLabels;
 
-        if (!captureNowRegistered || !captureDelayedRegistered)
+        if (!HotkeyCoordinator.CaptureNowRegistered || !HotkeyCoordinator.CaptureDelayedRegistered)
         {
             _trayIcon.ShowBalloonTip(
                 3000,
                 "Wketch",
-                "一部のショートカットキーが他のアプリと競合したため登録できませんでした。トレイメニューから操作してください。",
+                "一部のショートカットキーが他のアプリと競合したため登録できませんでした。トレイメニューの「設定」から変更できます。",
                 ToolTipIcon.Warning);
         }
     }

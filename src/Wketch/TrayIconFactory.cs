@@ -6,11 +6,17 @@ namespace Wketch;
 
 internal static class TrayIconFactory
 {
-    public static NotifyIcon Create(Action onCaptureNow, Action onCaptureDelayed, Action onExit)
+    public static (NotifyIcon Icon, Action RefreshLabels) Create(
+        HotkeyCoordinator coordinator, Action onCaptureNow, Action onCaptureDelayed, Action onSettings, Action onExit)
     {
+        var captureNowItem = new ToolStripMenuItem(CaptureNowLabel(coordinator), null, (_, _) => onCaptureNow());
+        var captureDelayedItem = new ToolStripMenuItem(CaptureDelayedLabel(coordinator), null, (_, _) => onCaptureDelayed());
+
         var menu = new ContextMenuStrip();
-        menu.Items.Add("今すぐキャプチャ (Ctrl+Shift+S)", null, (_, _) => onCaptureNow());
-        menu.Items.Add("5秒後にキャプチャ (Ctrl+Shift+D)", null, (_, _) => onCaptureDelayed());
+        menu.Items.Add(captureNowItem);
+        menu.Items.Add(captureDelayedItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("設定...", null, (_, _) => onSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("終了", null, (_, _) => onExit());
 
@@ -22,8 +28,19 @@ internal static class TrayIconFactory
             ContextMenuStrip = menu,
         };
         icon.DoubleClick += (_, _) => onCaptureNow();
-        return icon;
+
+        void RefreshLabels()
+        {
+            captureNowItem.Text = CaptureNowLabel(coordinator);
+            captureDelayedItem.Text = CaptureDelayedLabel(coordinator);
+        }
+
+        return (icon, RefreshLabels);
     }
+
+    private static string CaptureNowLabel(HotkeyCoordinator c) => $"今すぐキャプチャ ({c.Settings.CaptureNow.ToDisplayString()})";
+
+    private static string CaptureDelayedLabel(HotkeyCoordinator c) => $"5秒後にキャプチャ ({c.Settings.CaptureDelayed.ToDisplayString()})";
 
     private static Icon CreateIcon()
     {
