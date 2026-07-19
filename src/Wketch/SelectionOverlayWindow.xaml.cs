@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Point = System.Windows.Point;
 using Rect = System.Windows.Rect;
 using Rectangle = System.Drawing.Rectangle;
@@ -16,16 +17,19 @@ public partial class SelectionOverlayWindow : Window
 {
     private readonly System.Drawing.Bitmap _snapshotBitmap;
     private readonly Rectangle _snapshotBounds;
+    private readonly TimeSpan _delay;
     private Point _dragStart;
     private bool _isDragging;
+    private DispatcherTimer? _countdownTimer;
 
     public Rectangle? SelectedRegion { get; private set; }
 
-    public SelectionOverlayWindow(System.Drawing.Bitmap snapshotBitmap, Rectangle snapshotBounds)
+    public SelectionOverlayWindow(System.Drawing.Bitmap snapshotBitmap, Rectangle snapshotBounds, TimeSpan delay = default)
     {
         InitializeComponent();
         _snapshotBitmap = snapshotBitmap;
         _snapshotBounds = snapshotBounds;
+        _delay = delay;
 
         Left = SystemParameters.VirtualScreenLeft;
         Top = SystemParameters.VirtualScreenTop;
@@ -39,6 +43,7 @@ public partial class SelectionOverlayWindow : Window
     {
         if (e.Key == Key.Escape)
         {
+            _countdownTimer?.Stop();
             SelectedRegion = null;
             DialogResult = false;
         }
@@ -89,7 +94,44 @@ public partial class SelectionOverlayWindow : Window
         int ph = (int)Math.Round(rectDip.Height * scaleY);
 
         SelectedRegion = new Rectangle(_snapshotBounds.X + px, _snapshotBounds.Y + py, pw, ph);
-        DialogResult = true;
+
+        if (_delay > TimeSpan.Zero)
+        {
+            // Keep the dim/spotlight look frozen on the picked region (mouse events
+            // stop updating it once _isDragging is false) and count down in place,
+            // so the user can see exactly what's about to be captured and when.
+            StartCountdown(rectDip, _delay);
+        }
+        else
+        {
+            DialogResult = true;
+        }
+    }
+
+    private void StartCountdown(Rect selectionRect, TimeSpan delay)
+    {
+        int secondsRemaining = Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds));
+
+        Canvas.SetLeft(CountdownBadge, selectionRect.X + (selectionRect.Width / 2) - (CountdownBadge.Width / 2));
+        Canvas.SetTop(CountdownBadge, selectionRect.Y + (selectionRect.Height / 2) - (CountdownBadge.Height / 2));
+        CountdownText.Text = secondsRemaining.ToString();
+        CountdownBadge.Visibility = Visibility.Visible;
+
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _countdownTimer.Tick += (_, _) =>
+        {
+            secondsRemaining--;
+            if (secondsRemaining <= 0)
+            {
+                _countdownTimer!.Stop();
+                DialogResult = true;
+            }
+            else
+            {
+                CountdownText.Text = secondsRemaining.ToString();
+            }
+        };
+        _countdownTimer.Start();
     }
 
     private void UpdateSelectionVisual(Rect rect)

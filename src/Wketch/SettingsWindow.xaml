@@ -35,6 +35,6 @@
 
         <TextBlock Name="StatusText" TextWrapping="Wrap" Foreground="Red" Margin="0,0,0,8"/>
 
-        <Button Content="閉じる" Click="OnCloseClick" HorizontalAlignment="Right"/>
+        <Button Content="設定" Click="OnCloseClick" HorizontalAlignment="Right"/>
     </StackPanel>
 </Window>

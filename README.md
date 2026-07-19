@@ -46,7 +46,7 @@ The app has no main window — it starts directly in the system tray.
 | Action | Shortcut / control |
 | --- | --- |
 | Capture a selected region now | `Ctrl+Shift+S` by default, or tray icon → "Capture now" |
-| Capture a selected region after a 5s delay | `Ctrl+Shift+D` by default, or tray icon → "Capture in 5s" |
+| Capture a selected region after a 5s delay | `Ctrl+Shift+T` by default, or tray icon → "Capture in 5s" |
 | Cancel region selection | `Esc` |
 | Change either shortcut | Tray icon → "Settings..." |
 | Quit the app | Tray icon → "Exit" |
@@ -65,9 +65,11 @@ working, with an error shown in the window. Settings persist to
 1. Trigger a capture (hotkey or tray menu). The screen dims and the cursor
    becomes a crosshair.
 2. Drag to select a region. Releasing the mouse confirms the selection.
-   - For the delayed variant, the actual screen capture happens 5 seconds
-     *after* you release the mouse, so you can open a menu/tooltip you want
-     to include in the shot.
+   - For the delayed variant, everything outside the picked region stays
+     dimmed and a countdown badge appears over it, ticking down for 5 seconds
+     before the actual screen capture happens — so you can see exactly what
+     will be captured and how long you have (e.g. to open a menu/tooltip you
+     want included in the shot). `Esc` cancels at any point during the count.
 3. The Editor window opens with the captured image, and it's copied to the
    clipboard immediately (as PNG — see note below).
 

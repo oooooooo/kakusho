@@ -38,7 +38,7 @@ public class AppSettingsTests
         var loaded = AppSettings.LoadFrom(path);
 
         Assert.True(loaded.CaptureNow.Matches(HotkeyManager.Modifiers.Control | HotkeyManager.Modifiers.Shift, VirtualKeys.S));
-        Assert.True(loaded.CaptureDelayed.Matches(HotkeyManager.Modifiers.Control | HotkeyManager.Modifiers.Shift, VirtualKeys.D));
+        Assert.True(loaded.CaptureDelayed.Matches(HotkeyManager.Modifiers.Control | HotkeyManager.Modifiers.Shift, VirtualKeys.T));
     }
 
     [Fact]

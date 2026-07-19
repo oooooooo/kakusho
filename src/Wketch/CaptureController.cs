@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Windows.Threading;
 
 namespace Wketch;
 
@@ -15,32 +14,17 @@ public sealed class CaptureController
         var snapshotBounds = ScreenCapture.GetVirtualScreenBounds();
         using var snapshotBitmap = ScreenCapture.CaptureRegion(snapshotBounds);
 
-        var overlay = new SelectionOverlayWindow(snapshotBitmap, snapshotBounds);
+        // For a delayed capture, the overlay itself stays up for the whole wait —
+        // dimming everything outside the picked region and showing a countdown —
+        // so by the time ShowDialog() returns, the delay has already elapsed.
+        var overlay = new SelectionOverlayWindow(snapshotBitmap, snapshotBounds, delay);
         bool? result = overlay.ShowDialog();
         if (result != true || overlay.SelectedRegion is not { } selectedRegion)
         {
             return;
         }
 
-        if (delay > TimeSpan.Zero)
-        {
-            var timer = new DispatcherTimer { Interval = delay };
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                OpenEditorWithFreshCapture(selectedRegion, sourceAppTitle);
-            };
-            timer.Start();
-        }
-        else
-        {
-            OpenEditorWithFreshCapture(selectedRegion, sourceAppTitle);
-        }
-    }
-
-    private static void OpenEditorWithFreshCapture(Rectangle region, string sourceAppTitle)
-    {
-        var bitmap = ScreenCapture.CaptureRegion(region);
+        var bitmap = ScreenCapture.CaptureRegion(selectedRegion);
         var editor = new EditorWindow(bitmap, sourceAppTitle);
         editor.Show();
     }
