@@ -59,6 +59,19 @@ session), but it's meaningfully more reliable than the UNC path. If Smart App
 Control blocks something again, check its state/event log as above before
 assuming it's a real bug — don't waste time debugging code that isn't broken.
 
+**Relocating the build to yet another folder does not help.** This was
+tested directly: copying the exact same freshly-built exe from
+`C:\wketch-local` to a brand-new folder under the user's own profile
+(`C:\Users\<user>\wketch-run`) still got blocked, identically. The block
+appears to be tied to the *binary's hash/reputation* (a new, unsigned build
+every time looks like a brand-new unknown file to Smart App Control),
+not to where it sits on disk. Retrying the same launch a few times, or
+waiting (a 90-second wait did not resolve it in this session — cloud
+reputation lookups may take much longer than that, if they resolve it at
+all), are the only things that have had any chance of working. Don't spend
+time trying new destination folders as a workaround — it's already been
+ruled out.
+
 Turning Smart App Control off is possible (Windows Security → App & browser
 control → Smart App Control settings → Off) but **irreversible without a
 clean Windows reinstall** and reduces system-wide security — never do this
@@ -81,6 +94,14 @@ Use single-quotes for the outer bash command and double-quotes inside the
 PowerShell string when a UNC path is involved — bash's own quoting will eat a
 leading `\\` otherwise and silently produce a broken single-backslash path.
 
+**Confirm the exact `\\wsl.localhost\<distro>` name before running robocopy**
+— don't guess it (e.g. assuming plain `Ubuntu` when the distro is actually
+`Ubuntu-22.04`). Get it from WSL with `wslpath -w /home/<user>/work/wketch`.
+A wrong distro name doesn't fail fast: robocopy treats the UNC path as
+"temporarily inaccessible" and silently retries for 30 seconds *per attempt,
+indefinitely*, burning several minutes before anyone notices nothing is
+actually happening.
+
 Verifying the app actually *works* (not just "builds") generally requires the
 user's own hands — mouse-drag interactions, click-through behavior, and
 Windows-security-policy-dependent behavior can't be driven headlessly from
@@ -97,6 +118,28 @@ actual interactive behavior.
 - `test/Wketch.Tests/` — xunit tests, deliberately `net10.0-windows` (not
   plain `net10.0`) — a project targeting plain `net10.0` cannot
   `ProjectReference` a `net10.0-windows` project; the TFMs must match/nest
+
+## App icon
+
+`icon.png` (repo root) is the source asset: a 2×2 grid of glossy tool tiles
+(capture/mosaic/text/arrow) with a transparent background. `src/Wketch/icon.ico`
+is generated from it (multi-size: 256/128/64/48/32/16) and wired up via
+`<ApplicationIcon>icon.ico</ApplicationIcon>` in `Wketch.csproj`, plus
+`<Resource Include="icon.ico" />` so `Icon="icon.ico"` also works from XAML
+(set on `EditorWindow`/`SettingsWindow` — the two windows that actually show
+up in the taskbar/Alt-Tab; `SelectionOverlayWindow`/`CountdownWindow` have
+`ShowInTaskbar="False"` so it doesn't matter for them). The tray `NotifyIcon`
+reuses the same embedded icon at runtime instead of a separate copy (see
+`TrayIconFactory` below).
+
+If `icon.png` ever needs regenerating from a new source image that (like the
+original) has an opaque page-background behind translucent tiles rather than
+a flat color: a plain white/color chroma-key won't work cleanly. What worked
+here was fitting a smooth per-channel background model (a bilinear
+`a + b·x + c·y + d·xy` least-squares fit) from a ~15–20px border strip
+guaranteed to be pure background, then keying out any pixel close to that
+*predicted* background color (with a soft threshold ramp for anti-aliased
+edges) rather than comparing against one fixed color.
 
 ## Architecture
 
@@ -118,7 +161,9 @@ actual interactive behavior.
   tests can round-trip through a temp file instead of the user's real config.
 - **`TrayIconFactory`** — builds the `NotifyIcon` + context menu; menu labels
   show the *current* hotkey binding and are refreshed after the settings
-  window closes.
+  window closes. The tray icon itself is `Icon.ExtractAssociatedIcon` on the
+  running exe's own path, reusing the icon embedded via `<ApplicationIcon>`
+  (see "App icon" below) rather than keeping a second copy of it anywhere.
 - **`SettingsWindow`** — click a box, press a key combo, it's registered live
   (must include a modifier; bare keys are rejected to avoid a global hotkey
   firing on every keystroke system-wide).
@@ -247,3 +292,13 @@ so it can be unit tested without a UI thread or an actual Win32 window. When
 adding new geometry/state-machine-like logic, prefer this pattern over
 burying the logic inside a `Window`'s code-behind where it can only be
 exercised by driving the real UI.
+
+The same trick works for *ordering/timing* logic, not just math:
+`CaptureCompletionSequencer` takes the actual hide/schedule/notify/close
+steps as injected delegates (`Action`, `Action<T>`, `Action<Action,
+TimeSpan>`), so a test can assert the call order and the requested delay
+using plain fakes, with no `Window`, `Dispatcher`, or STA thread involved.
+There's no xunit STA setup in this project — any logic that needs a real
+`Window`/`Dispatcher` instance to run genuinely can't be unit tested here, so
+extracting the orchestration into delegate-taking, WPF-free classes like this
+is the only way to get coverage on it.
