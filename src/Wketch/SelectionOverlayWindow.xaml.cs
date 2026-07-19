@@ -23,9 +23,15 @@ public partial class SelectionOverlayWindow : Window
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
     private const int GWL_EXSTYLE = -20;
-    private const int WS_EX_LAYERED = 0x00080000;
     private const int WS_EX_TRANSPARENT = 0x00000020;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_FRAMECHANGED = 0x0020;
 
     private readonly System.Drawing.Bitmap _snapshotBitmap;
     private readonly Rectangle _snapshotBounds;
@@ -156,9 +162,15 @@ public partial class SelectionOverlayWindow : Window
 
     private void EnableClickThrough()
     {
+        // WS_EX_LAYERED isn't needed here (and can conflict with a window that
+        // isn't otherwise using AllowsTransparency) — WS_EX_TRANSPARENT alone is
+        // what makes Windows return HTTRANSPARENT for hit-tests, routing clicks to
+        // whatever's underneath. SWP_FRAMECHANGED forces the changed extended
+        // style to actually be picked up on a window that's already visible.
         var handle = new WindowInteropHelper(this).Handle;
         int style = GetWindowLong(handle, GWL_EXSTYLE);
-        SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_TRANSPARENT);
+        SetWindowPos(handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
     }
 
     private void UpdateSelectionVisual(Rect rect)
