@@ -1,8 +1,6 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Point = System.Windows.Point;
@@ -17,28 +15,13 @@ namespace Wketch;
 
 public partial class SelectionOverlayWindow : Window
 {
-    [DllImport("user32.dll")]
-    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll")]
-    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-    private const int GWL_EXSTYLE = -20;
-    private const int WS_EX_TRANSPARENT = 0x00000020;
-    private const uint SWP_NOMOVE = 0x0002;
-    private const uint SWP_NOSIZE = 0x0001;
-    private const uint SWP_NOZORDER = 0x0004;
-    private const uint SWP_FRAMECHANGED = 0x0020;
-
     private readonly System.Drawing.Bitmap _snapshotBitmap;
     private readonly Rectangle _snapshotBounds;
     private readonly TimeSpan _delay;
     private Point _dragStart;
     private bool _isDragging;
     private DispatcherTimer? _countdownTimer;
+    private CountdownWindow? _countdownWindow;
     private bool _completed;
 
     public Rectangle? SelectedRegion { get; private set; }
@@ -46,10 +29,9 @@ public partial class SelectionOverlayWindow : Window
     /// <summary>
     /// Fires once, with the picked region (or null if cancelled), right before the
     /// window closes itself. Shown non-modally (<see cref="Show"/>, not
-    /// <see cref="ShowDialog"/>) specifically so click-through during the delayed
-    /// countdown can't corrupt WPF's modal-dialog bookkeeping — setting
-    /// DialogResult after the user had clicked into another top-level window (via
-    /// click-through) threw InvalidOperationException and crashed the whole app.
+    /// <see cref="ShowDialog"/>) — setting DialogResult after focus had moved to
+    /// another top-level window during the countdown threw InvalidOperationException
+    /// and crashed the whole app.
     /// </summary>
     public event Action<Rectangle?>? SelectionCompleted;
 
@@ -72,7 +54,6 @@ public partial class SelectionOverlayWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            _countdownTimer?.Stop();
             Complete(null);
         }
     }
@@ -124,9 +105,6 @@ public partial class SelectionOverlayWindow : Window
 
         if (_delay > TimeSpan.Zero)
         {
-            // Keep the dim/spotlight look frozen on the picked region (mouse events
-            // stop updating it once _isDragging is false) and count down in place,
-            // so the user can see exactly what's about to be captured and when.
             StartCountdown(rectDip, region, _delay);
         }
         else
@@ -135,22 +113,28 @@ public partial class SelectionOverlayWindow : Window
         }
     }
 
+    /// <summary>
+    /// Hides this full-screen dim/spotlight overlay entirely and replaces it with a
+    /// small, click-through countdown badge over the picked region's center.
+    /// Making this window merely click-through (WS_EX_TRANSPARENT) wasn't enough:
+    /// it stayed topmost, so a popup the target app opened (e.g. a Chrome dropdown)
+    /// could still end up rendered behind it — Z-order and hit-testing are separate
+    /// concerns. Hiding it outright means the app being captured behaves exactly as
+    /// if Wketch weren't there, at the cost of no longer dimming the surroundings
+    /// during this phase.
+    /// </summary>
     private void StartCountdown(Rect selectionRect, Rectangle region, TimeSpan delay)
     {
-        // Let clicks/hover pass through to whatever's underneath during the wait,
-        // so the user can actually open the menu/tooltip/etc. they want captured
-        // instead of being blocked by this full-screen overlay. Keyboard focus can
-        // move away once the user clicks elsewhere, so Escape may stop reaching
-        // this window after that point — there's no in-progress cancel once
-        // click-through starts.
-        EnableClickThrough();
+        Hide();
+
+        var center = new Point(
+            Left + selectionRect.X + (selectionRect.Width / 2),
+            Top + selectionRect.Y + (selectionRect.Height / 2));
 
         int secondsRemaining = Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds));
-
-        Canvas.SetLeft(CountdownBadge, selectionRect.X + (selectionRect.Width / 2) - (CountdownBadge.Width / 2));
-        Canvas.SetTop(CountdownBadge, selectionRect.Y + (selectionRect.Height / 2) - (CountdownBadge.Height / 2));
-        CountdownText.Text = secondsRemaining.ToString();
-        CountdownBadge.Visibility = Visibility.Visible;
+        _countdownWindow = new CountdownWindow(center);
+        _countdownWindow.UpdateCount(secondsRemaining);
+        _countdownWindow.Show();
 
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _countdownTimer.Tick += (_, _) =>
@@ -163,7 +147,7 @@ public partial class SelectionOverlayWindow : Window
             }
             else
             {
-                CountdownText.Text = secondsRemaining.ToString();
+                _countdownWindow?.UpdateCount(secondsRemaining);
             }
         };
         _countdownTimer.Start();
@@ -177,22 +161,11 @@ public partial class SelectionOverlayWindow : Window
         }
 
         _completed = true;
+        _countdownTimer?.Stop();
+        _countdownWindow?.Close();
         SelectedRegion = region;
         SelectionCompleted?.Invoke(region);
         Close();
-    }
-
-    private void EnableClickThrough()
-    {
-        // WS_EX_LAYERED isn't needed here (and can conflict with a window that
-        // isn't otherwise using AllowsTransparency) — WS_EX_TRANSPARENT alone is
-        // what makes Windows return HTTRANSPARENT for hit-tests, routing clicks to
-        // whatever's underneath. SWP_FRAMECHANGED forces the changed extended
-        // style to actually be picked up on a window that's already visible.
-        var handle = new WindowInteropHelper(this).Handle;
-        int style = GetWindowLong(handle, GWL_EXSTYLE);
-        SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_TRANSPARENT);
-        SetWindowPos(handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
     }
 
     private void UpdateSelectionVisual(Rect rect)

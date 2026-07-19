@@ -18,21 +18,6 @@
                        StrokeDashArray="4 2"
                        IsHitTestVisible="False"
                        Visibility="Collapsed"/>
-            <Border Name="CountdownBadge"
-                    Width="120" Height="120"
-                    CornerRadius="60"
-                    Background="#AA000000"
-                    Opacity="0.5"
-                    IsHitTestVisible="False"
-                    Visibility="Collapsed">
-                <TextBlock Name="CountdownText"
-                           Text="5"
-                           FontSize="64"
-                           FontWeight="Bold"
-                           Foreground="White"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"/>
-            </Border>
         </Canvas>
     </Grid>
 </Window>

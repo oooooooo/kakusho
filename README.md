@@ -65,14 +65,18 @@ working, with an error shown in the window. Settings persist to
 1. Trigger a capture (hotkey or tray menu). The screen dims and the cursor
    becomes a crosshair.
 2. Drag to select a region. Releasing the mouse confirms the selection.
-   - For the delayed variant, everything outside the picked region stays
-     dimmed and a semi-transparent countdown badge appears over it, ticking
-     down for 5 seconds before the actual screen capture happens — so you can
-     see exactly what will be captured and how long you have. The overlay
-     becomes click-through as soon as the countdown starts, so you're free to
-     actually interact with the screen (open a menu/tooltip you want
-     included in the shot, etc.) instead of being blocked by it. `Esc` can
-     cancel, but only until you click elsewhere and move focus away.
+   - For the delayed variant, the dim/spotlight view disappears as soon as
+     you release the mouse, replaced by a small, click-through countdown
+     badge centered over the picked region, ticking down for 5 seconds
+     before the actual screen capture happens. The app being captured
+     behaves exactly as if Wketch weren't there during this time — e.g. you
+     can open a Chrome dropdown and it'll still be open when the shot is
+     taken. (Keeping the full-screen dim overlay up and merely
+     click-through wasn't enough: a popup the target app opens can still end
+     up rendered behind a topmost window even when clicks pass through it,
+     since Z-order and hit-testing are separate — so it's hidden outright
+     instead.) `Esc` cancels only during the initial drag, before the
+     countdown badge appears.
 3. The Editor window opens with the captured image, and it's copied to the
    clipboard immediately (as PNG — see note below).
 
