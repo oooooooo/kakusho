@@ -24,7 +24,7 @@
                 </ToggleButton>
                 <ToggleButton Name="TextToolButton" Click="OnToolButtonClick" ToolTip="文字">
                     <Viewbox Width="36" Height="36" Stretch="Uniform">
-                        <TextBlock Text="A" FontWeight="Bold"/>
+                        <TextBlock Text="Aあ" FontWeight="Bold"/>
                     </Viewbox>
                 </ToggleButton>
                 <ToggleButton Name="MosaicToolButton" Click="OnToolButtonClick" ToolTip="モザイク">
