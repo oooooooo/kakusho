@@ -41,6 +41,10 @@ dotnet run --project src\Wketch\Wketch.csproj
 
 The app has no main window — it starts directly in the system tray.
 
+If Windows Smart App Control blocks a freshly-built, unsigned `Wketch.exe`
+from launching, see the "Self-signing as a partial workaround" section in
+`CLAUDE.md` for a script that self-signs the build.
+
 ## Usage
 
 | Action | Shortcut / control |

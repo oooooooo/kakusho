@@ -77,6 +77,63 @@ control → Smart App Control settings → Off) but **irreversible without a
 clean Windows reinstall** and reduces system-wide security — never do this
 without the user explicitly asking for it.
 
+### Self-signing as a partial workaround
+
+If the mirror-to-`C:\wketch-local` workaround above isn't enough and
+`Wketch.exe` is still getting blocked, self-signing the exe with a locally
+trusted (self-signed) code-signing certificate is worth trying — it resolved
+the block in one session. There's no guarantee it will work every time: SAC's
+decision leans heavily on Microsoft's own cloud reputation lookups, not just
+local Authenticode trust, so this is a "worth trying," not a known fix.
+
+Before running the script, also install the Azure Artifact Signing Client
+Tools — this was needed alongside the Windows SDK in the session that got
+self-signing working:
+
+```powershell
+winget install -e --id Microsoft.Azure.ArtifactSigningClientTools
+```
+
+`scripts/Sign-Wketch.ps1` (git-tracked, canonical copy lives in the WSL repo)
+automates the rest and is idempotent — safe to re-run after every rebuild:
+
+1. Locates `signtool.exe`, installing the Windows SDK via `winget` if it's
+   missing (`Microsoft.WindowsSDK.10.0.26100` — pick whatever's newest and
+   non-preview from `winget search --id Microsoft.WindowsSDK` if that ID has
+   moved on).
+2. Creates a self-signed code-signing certificate (`CN=Wketch Local Dev`),
+   reusing it on subsequent runs instead of making a new one each time.
+3. Registers that certificate into the **`LocalMachine\Root`** and
+   **`LocalMachine\TrustedPublisher`** stores — this is why the whole script
+   needs admin, and it's a real (if narrow) change to the machine's trust
+   config: only that one self-signed cert becomes trusted, but it stays
+   trusted machine-wide until removed.
+4. Signs `C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows\Wketch.exe`
+   with it and verifies the signature.
+
+Because step 3 needs UAC elevation, none of this can run through the
+non-interactive `powershell.exe` invocations used elsewhere in this doc — the
+user has to run it themselves from an elevated PowerShell window:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+C:\wketch-local\Sign-Wketch.ps1
+```
+
+The script reads/writes only `C:\wketch-local\...` paths, so before running
+it for the first time (or after editing it in the WSL repo), copy the
+current version over from WSL — same UNC-path caveat as the `src`/`test`
+mirror applies here:
+
+```powershell
+copy "\\wsl.localhost\<distro>\path\to\wketch\scripts\Sign-Wketch.ps1" "C:\wketch-local\Sign-Wketch.ps1"
+```
+
+After signing, launch and check as usual (see Standard commands below). If
+it's still blocked, pull the Code Integrity event log again rather than
+assuming the signing step itself failed — `signtool verify /pa` at the end of
+the script will already have flagged a bad signature.
+
 ### Standard commands (from WSL, via Bash tool)
 
 Always stop any running instance first (an open process locks the exe/dll for
