@@ -44,16 +44,10 @@ internal static class TrayIconFactory
 
     private static Icon CreateIcon()
     {
-        using var bitmap = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.Clear(Color.Transparent);
-            using var brush = new SolidBrush(Color.FromArgb(255, 220, 50, 50));
-            g.FillEllipse(brush, 2, 2, 28, 28);
-            using var pen = new Pen(Color.White, 2);
-            g.DrawEllipse(pen, 8, 8, 16, 16);
-        }
-
-        return Icon.FromHandle(bitmap.GetHicon());
+        // Reuse the icon already embedded in the exe via <ApplicationIcon> (see
+        // Wketch.csproj / icon.ico) instead of maintaining a second copy of it.
+        string? exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+        Icon? icon = exePath is not null ? Icon.ExtractAssociatedIcon(exePath) : null;
+        return icon ?? SystemIcons.Application;
     }
 }
