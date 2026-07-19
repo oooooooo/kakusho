@@ -1,24 +1,37 @@
-#Requires -RunAsAdministrator
 <#
-Self-signs C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows\Wketch.exe with a locally
-trusted code-signing certificate, to see whether Smart App Control treats a signed build
-more leniently than an unsigned one.
+Self-signs a Wketch.exe build with a locally trusted code-signing certificate,
+to see whether Smart App Control treats a signed build more leniently than an
+unsigned one (see CLAUDE.md's "Self-signing as a partial workaround" section
+for the full background -- there's no guarantee this unblocks SAC, since its
+decision leans heavily on cloud reputation, not just local Authenticode
+trust).
 
-Idempotent: safe to re-run after every rebuild. Steps 1-3 (SDK install, cert creation,
-trust store registration) short-circuit once already done; only step 4 (signing) runs
-every time.
+Two modes, auto-detected from whether the current process is elevated:
 
-NOTE: no guarantee this actually unblocks Smart App Control -- SAC's block decision is
-largely driven by Microsoft's cloud reputation lookups, not local Authenticode trust
-alone. This is worth trying, not a known fix. It did work in the session that produced
-this script -- see CLAUDE.md's Smart App Control section for the full context.
+  - Elevated (run manually, once, from an admin PowerShell): does the full
+    one-time setup -- installs the Windows SDK (for signtool.exe) if missing,
+    creates the self-signed cert if missing, and registers it into the
+    LocalMachine Root/TrustedPublisher stores if not already there -- then
+    signs.
+  - Non-elevated (this is how Wketch.csproj's AfterTargets="Build" hook
+    invokes it on every build): skips anything that would need elevation. If
+    the one-time setup hasn't been done yet, it fails with a clear message
+    instead of a confusing access-denied error, and does NOT fail the build
+    (the csproj target is ContinueOnError).
+
+Idempotent either way -- safe to run after every build.
 #>
+
+param(
+    [string]$ExePath = 'C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows\Wketch.exe'
+)
 
 $ErrorActionPreference = 'Stop'
 $certSubject = 'CN=Wketch Local Dev'
-$exePath = 'C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows\Wketch.exe'
 
-Write-Host "== 1. Locating signtool.exe =="
+$isElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).
+    IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
 function Find-SignTool {
     Get-ChildItem -Path 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter 'signtool.exe' -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -match '\\x64\\' } |
@@ -26,8 +39,12 @@ function Find-SignTool {
         Select-Object -First 1 -ExpandProperty FullName
 }
 
+Write-Host "== 1. Locating signtool.exe =="
 $signtool = Find-SignTool
 if (-not $signtool) {
+    if (-not $isElevated) {
+        throw "signtool.exe not found, and this isn't running elevated so it can't install the Windows SDK. Run 'C:\wketch-local\scripts\Sign-Wketch.ps1' once from an admin PowerShell to complete one-time setup (see CLAUDE.md)."
+    }
     Write-Host "signtool.exe not found, installing Windows SDK (this can take a while)..."
     winget install --id Microsoft.WindowsSDK.10.0.26100 -e --accept-package-agreements --accept-source-agreements
     $signtool = Find-SignTool
@@ -37,7 +54,7 @@ if (-not $signtool) {
 }
 Write-Host "Using signtool: $signtool"
 
-Write-Host "== 2. Creating self-signed code-signing certificate (if needed) =="
+Write-Host "== 2. Locating/creating self-signed code-signing certificate =="
 $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
     Where-Object { $_.Subject -eq $certSubject } |
     Select-Object -First 1
@@ -45,33 +62,42 @@ $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
 if ($cert) {
     Write-Host "Reusing existing certificate: $($cert.Thumbprint)"
 } else {
+    # Creating a CurrentUser\My cert doesn't require elevation.
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $certSubject `
         -KeyUsage DigitalSignature -FriendlyName 'Wketch Local Dev Signing' `
         -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(5)
     Write-Host "Created certificate: $($cert.Thumbprint)"
 }
 
-Write-Host "== 3. Registering certificate into LocalMachine Root / TrustedPublisher =="
+Write-Host "== 3. Checking LocalMachine Root / TrustedPublisher registration =="
 foreach ($storeName in 'Root', 'TrustedPublisher') {
     $store = [System.Security.Cryptography.X509Certificates.X509Store]::new($storeName, 'LocalMachine')
-    $store.Open('ReadWrite')
+    $store.Open('ReadOnly')
     $already = $store.Certificates | Where-Object { $_.Thumbprint -eq $cert.Thumbprint }
+    $store.Close()
+
     if ($already) {
         Write-Host "Already present in $storeName store."
-    } else {
-        $store.Add($cert)
-        Write-Host "Added to $storeName store."
+        continue
     }
-    $store.Close()
+
+    if (-not $isElevated) {
+        throw "Certificate isn't registered in LocalMachine\$storeName yet, and this isn't running elevated. Run 'C:\wketch-local\scripts\Sign-Wketch.ps1' once from an admin PowerShell to complete one-time setup (see CLAUDE.md)."
+    }
+
+    $writeStore = [System.Security.Cryptography.X509Certificates.X509Store]::new($storeName, 'LocalMachine')
+    $writeStore.Open('ReadWrite')
+    $writeStore.Add($cert)
+    $writeStore.Close()
+    Write-Host "Added to $storeName store."
 }
 
-Write-Host "== 4. Signing Wketch.exe =="
-if (-not (Test-Path $exePath)) {
-    throw "Executable not found at $exePath. Build the app first (see CLAUDE.md build steps)."
+Write-Host "== 4. Signing $ExePath =="
+if (-not (Test-Path $ExePath)) {
+    throw "Executable not found at $ExePath. Build the app first."
 }
 
-& $signtool sign /fd SHA256 /sha1 $cert.Thumbprint /s My /tr http://timestamp.digicert.com /td SHA256 $exePath
-& $signtool verify /pa $exePath
+& $signtool sign /fd SHA256 /sha1 $cert.Thumbprint /s My /tr http://timestamp.digicert.com /td SHA256 $ExePath
+& $signtool verify /pa $ExePath
 
 Write-Host "== Done =="
-Write-Host "Now try launching Wketch.exe and see if Smart App Control still blocks it."

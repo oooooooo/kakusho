@@ -77,7 +77,7 @@ control → Smart App Control settings → Off) but **irreversible without a
 clean Windows reinstall** and reduces system-wide security — never do this
 without the user explicitly asking for it.
 
-### Self-signing as a partial workaround
+### Self-signing as a partial workaround (automated on every build)
 
 If the mirror-to-`C:\wketch-local` workaround above isn't enough and
 `Wketch.exe` is still getting blocked, self-signing the exe with a locally
@@ -86,53 +86,53 @@ the block in one session. There's no guarantee it will work every time: SAC's
 decision leans heavily on Microsoft's own cloud reputation lookups, not just
 local Authenticode trust, so this is a "worth trying," not a known fix.
 
-Before running the script, also install the Azure Artifact Signing Client
-Tools — this was needed alongside the Windows SDK in the session that got
-self-signing working:
+`scripts/Sign-Wketch.ps1` (git-tracked; mirrored to `C:\wketch-local\scripts`
+by the same robocopy step that mirrors `src`/`test` — see Standard commands
+below) handles this and is wired into `Wketch.csproj` as an
+`AfterTargets="Build"` MSBuild target, so **every `dotnet build` signs the
+output automatically** — no separate manual step once setup below is done.
+`ContinueOnError="WarnAndContinue"` means a signing failure only warns, it
+never breaks the build.
 
-```powershell
-winget install -e --id Microsoft.Azure.ArtifactSigningClientTools
-```
+Signing itself needs no elevation, but registering the self-signed
+certificate as trusted does — so there's a **one-time elevated setup**
+required before the automatic signing can actually succeed:
 
-`scripts/Sign-Wketch.ps1` (git-tracked, canonical copy lives in the WSL repo)
-automates the rest and is idempotent — safe to re-run after every rebuild:
+1. Install the Windows SDK (for `signtool.exe`) and the Azure Artifact
+   Signing Client Tools — the latter was needed alongside the SDK in the
+   session that got this working:
 
-1. Locates `signtool.exe`, installing the Windows SDK via `winget` if it's
-   missing (`Microsoft.WindowsSDK.10.0.26100` — pick whatever's newest and
+   ```powershell
+   winget install --id Microsoft.WindowsSDK.10.0.26100 -e --accept-package-agreements --accept-source-agreements
+   winget install -e --id Microsoft.Azure.ArtifactSigningClientTools
+   ```
+
+   (`Microsoft.WindowsSDK.10.0.26100` — pick whatever's newest and
    non-preview from `winget search --id Microsoft.WindowsSDK` if that ID has
-   moved on).
-2. Creates a self-signed code-signing certificate (`CN=Wketch Local Dev`),
-   reusing it on subsequent runs instead of making a new one each time.
-3. Registers that certificate into the **`LocalMachine\Root`** and
-   **`LocalMachine\TrustedPublisher`** stores — this is why the whole script
-   needs admin, and it's a real (if narrow) change to the machine's trust
-   config: only that one self-signed cert becomes trusted, but it stays
-   trusted machine-wide until removed.
-4. Signs `C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows\Wketch.exe`
-   with it and verifies the signature.
+   moved on.)
 
-Because step 3 needs UAC elevation, none of this can run through the
-non-interactive `powershell.exe` invocations used elsewhere in this doc — the
-user has to run it themselves from an elevated PowerShell window:
+2. From an **elevated** PowerShell window, run the script once by hand. When
+   run elevated, it creates the self-signed cert (`CN=Wketch Local Dev`) and
+   registers it into the **`LocalMachine\Root`** and
+   **`LocalMachine\TrustedPublisher`** stores — a real (if narrow) change to
+   the machine's trust config that persists until the cert is removed:
 
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-C:\wketch-local\Sign-Wketch.ps1
-```
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+   C:\wketch-local\scripts\Sign-Wketch.ps1
+   ```
 
-The script reads/writes only `C:\wketch-local\...` paths, so before running
-it for the first time (or after editing it in the WSL repo), copy the
-current version over from WSL — same UNC-path caveat as the `src`/`test`
-mirror applies here:
+After that one-time setup, every subsequent `dotnet build` (including the
+non-elevated ones run via `powershell.exe` from WSL) signs the fresh exe
+automatically as part of the build — no admin prompt, since the trust
+registration is already done. If setup hasn't been run yet, the build still
+succeeds; check its output for a warning from `SelfSignWketch` telling you to
+do the elevated run.
 
-```powershell
-copy "\\wsl.localhost\<distro>\path\to\wketch\scripts\Sign-Wketch.ps1" "C:\wketch-local\Sign-Wketch.ps1"
-```
-
-After signing, launch and check as usual (see Standard commands below). If
-it's still blocked, pull the Code Integrity event log again rather than
-assuming the signing step itself failed — `signtool verify /pa` at the end of
-the script will already have flagged a bad signature.
+Launch and check as usual (see Standard commands below). If it's still
+blocked, pull the Code Integrity event log again rather than assuming the
+signing step itself failed — the script's `signtool verify /pa` step would
+already have flagged a bad signature in the build output.
 
 ### Standard commands (from WSL, via Bash tool)
 
@@ -140,7 +140,7 @@ Always stop any running instance first (an open process locks the exe/dll for
 the next build):
 
 ```bash
-powershell.exe -NoProfile -Command 'Stop-Process -Name Wketch -Force -ErrorAction SilentlyContinue; robocopy "\\wsl.localhost\<distro>\...\src" "C:\wketch-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\test" "C:\wketch-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS; dotnet build "C:\wketch-local\Wketch.slnx"'
+powershell.exe -NoProfile -Command 'Stop-Process -Name Wketch -Force -ErrorAction SilentlyContinue; robocopy "\\wsl.localhost\<distro>\...\src" "C:\wketch-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\test" "C:\wketch-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\scripts" "C:\wketch-local\scripts" /MIR /NFL /NDL /NJH /NJS; dotnet build "C:\wketch-local\Wketch.slnx"'
 
 powershell.exe -NoProfile -Command 'dotnet test "C:\wketch-local\test\Wketch.Tests\Wketch.Tests.csproj"'
 
