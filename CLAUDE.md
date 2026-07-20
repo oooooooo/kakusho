@@ -134,6 +134,21 @@ blocked, pull the Code Integrity event log again rather than assuming the
 signing step itself failed — the script's `signtool verify /pa` step would
 already have flagged a bad signature in the build output.
 
+**If Smart App Control blocks launch even though the build's own signing
+step reported success** (confirmed to happen — the exe was correctly signed
+per the build log, `Start-Process` still failed with "blocked by policy"):
+re-running the elevated one-time setup command again, from an elevated
+PowerShell, has resolved the block in practice, even though the trust
+registration was already in place from an earlier session:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+C:\wketch-local\scripts\Sign-Wketch.ps1
+```
+
+This is the go-to first move when a launch gets blocked, before falling back
+to "wait and retry" or deeper Code Integrity log digging.
+
 ### Standard commands (from WSL, via Bash tool)
 
 Always stop any running instance first (an open process locks the exe/dll for

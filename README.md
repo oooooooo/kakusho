@@ -41,9 +41,20 @@ dotnet run --project src\Wketch\Wketch.csproj
 
 The app has no main window — it starts directly in the system tray.
 
-If Windows Smart App Control blocks a freshly-built, unsigned `Wketch.exe`
-from launching, see the "Self-signing as a partial workaround" section in
-`CLAUDE.md` for a script that self-signs the build.
+If Windows Smart App Control blocks `Wketch.exe` from launching (even a
+signed build — the block can happen regardless, see `CLAUDE.md`), the fix
+that has worked in practice is re-running the self-signing script once from
+an **elevated** PowerShell window:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+C:\wketch-local\scripts\Sign-Wketch.ps1
+```
+
+(adjust the path if your local build mirror isn't at `C:\wketch-local`).
+Then launch `Wketch.exe` again. See the "Self-signing as a partial
+workaround" section in `CLAUDE.md` for the one-time prerequisite setup and
+more background.
 
 ## Usage
 
