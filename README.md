@@ -63,7 +63,7 @@ more background.
 | Capture a selected region now | `Ctrl+Shift+S` by default, or tray icon → "Capture now" |
 | Capture a selected region after a 5s delay | `Ctrl+Shift+T` by default, or tray icon → "Capture in 5s" |
 | Cancel region selection | `Esc` |
-| Change either shortcut | Tray icon → "Settings..." |
+| Change either shortcut, or the auto-save folder | Tray icon → "Settings..." |
 | Quit the app | Tray icon → "Exit" |
 
 **Changing shortcuts**: open the tray menu's "Settings..." window, click into
@@ -74,6 +74,12 @@ application already owns that combination (or it collides with the other
 Wketch shortcut), registration fails and the previous shortcut is kept
 working, with an error shown in the window. Settings persist to
 `%APPDATA%\Wketch\settings.json`.
+
+**Auto-save folder**: every capture is automatically saved as a PNG into a
+configurable folder (Documents by default), and re-saved to the same path on
+every edit — no explicit save action needed. Change it from the "Settings..."
+window's "参照..." (Browse) button. This is also the file the clipboard's
+file-drop entry points at — see "Clipboard format" below.
 
 **Capture flow**
 
@@ -137,9 +143,11 @@ arrowhead thickness.
 Every edit re-copies the updated image to the clipboard automatically, so you
 can paste the latest version at any time without saving explicitly.
 
-**Clipboard format**: both a `"PNG"` entry (real PNG bytes, alpha preserved)
-and a standard CF_DIB/CF_BITMAP entry are put on the clipboard. Apps that
-specifically look for `"PNG"` (browsers, Slack, etc.) get the alpha-preserving
-version; anything that only understands the classic bitmap formats (e.g.
-terminal apps like Claude Code) falls back to the flattened bitmap so paste
-still works everywhere.
+**Clipboard format**: a `"PNG"` entry (real PNG bytes, alpha preserved), a
+standard CF_DIB/CF_BITMAP entry, and a CF_HDROP file-drop entry are all put on
+the clipboard together. Apps that specifically look for `"PNG"` (browsers,
+Slack, etc.) get the alpha-preserving version; anything that only understands
+the classic bitmap formats falls back to the flattened bitmap; and apps that
+paste an image by its file path (e.g. a terminal pasting into Claude Code's
+CLI, the same way pasting a Win+Shift+S snip does) get the CF_HDROP entry,
+which points at the same auto-saved file described above.

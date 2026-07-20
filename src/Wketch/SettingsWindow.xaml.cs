@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using FolderBrowserDialog = System.Windows.Forms.FolderBrowserDialog;
 using Key = System.Windows.Input.Key;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using KeyInterop = System.Windows.Input.KeyInterop;
@@ -22,6 +23,22 @@ public partial class SettingsWindow : Window
     {
         CaptureNowBox.Text = _coordinator.Settings.CaptureNow.ToDisplayString();
         CaptureDelayedBox.Text = _coordinator.Settings.CaptureDelayed.ToDisplayString();
+        SaveFolderBox.Text = _coordinator.Settings.SaveFolder;
+    }
+
+    private void OnBrowseSaveFolderClick(object sender, RoutedEventArgs e)
+    {
+        using var dialog = new FolderBrowserDialog
+        {
+            SelectedPath = _coordinator.Settings.SaveFolder,
+        };
+
+        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        {
+            _coordinator.Settings.SaveFolder = dialog.SelectedPath;
+            _coordinator.Settings.Save();
+            RefreshBoxes();
+        }
     }
 
     private void OnCaptureNowGotFocus(object sender, RoutedEventArgs e)

@@ -34,6 +34,20 @@
         <TextBlock Text="ボックスをクリックしてから、割り当てたいキーの組み合わせを押してください(Ctrl・Alt・Shift・Win のいずれかを含める必要があります)。"
                    TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,4,0,8"/>
 
+        <TextBlock Text="保存先フォルダ" FontWeight="Bold" Margin="0,8,0,8"/>
+
+        <Grid Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox Name="SaveFolderBox" IsReadOnly="True" VerticalContentAlignment="Center" Padding="4"/>
+            <Button Grid.Column="1" Content="参照..." Margin="8,0,0,0" Click="OnBrowseSaveFolderClick"/>
+        </Grid>
+
+        <TextBlock Text="キャプチャした画像は編集のたびにこのフォルダへ自動保存され、クリップボードへのファイル貼り付け(パス貼り付け)にも使われます。"
+                   TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,0,0,8"/>
+
         <TextBlock Name="StatusText" TextWrapping="Wrap" Foreground="Red" Margin="0,0,0,8"/>
 
         <Button Content="設定" Click="OnCloseClick" HorizontalAlignment="Right"/>

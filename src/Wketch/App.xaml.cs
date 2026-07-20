@@ -28,11 +28,13 @@ public partial class App : Application
         // unhandled, which would otherwise crash the entire process.
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
-        _captureController = new CaptureController();
+        var settings = AppSettings.Load();
+        _captureController = new CaptureController(settings);
 
         _hotkeys = new HotkeyManager();
         HotkeyCoordinator = new HotkeyCoordinator(
             _hotkeys,
+            settings,
             onCaptureNow: () => _captureController.StartCapture(TimeSpan.Zero),
             onCaptureDelayed: () => _captureController.StartCapture(TimeSpan.FromSeconds(5)));
 

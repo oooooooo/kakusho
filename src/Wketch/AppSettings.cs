@@ -59,6 +59,8 @@ public sealed class AppSettings
     public HotkeyBinding CaptureDelayed { get; set; } =
         new(HotkeyManager.Modifiers.Control | HotkeyManager.Modifiers.Shift, VirtualKeys.T);
 
+    public string SaveFolder { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
     private static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Wketch", "settings.json");
 

@@ -48,6 +48,7 @@ public partial class EditorWindow : Window
 
     private readonly System.Drawing.Bitmap _bitmap;
     private readonly string _fileNamePrefix;
+    private readonly string _autoSaveFilePath;
     private readonly BitmapSource _baseImageSource;
     private ToggleButton[] _toolButtons = Array.Empty<ToggleButton>();
     private Button[] _colorSwatches = Array.Empty<Button>();
@@ -66,11 +67,12 @@ public partial class EditorWindow : Window
     private readonly PasteCascade _pasteCascade = new();
     private readonly Stack<Action> _undoStack = new();
 
-    public EditorWindow(System.Drawing.Bitmap bitmap, string fileNamePrefix)
+    public EditorWindow(System.Drawing.Bitmap bitmap, string fileNamePrefix, string saveFolder)
     {
         InitializeComponent();
         _bitmap = bitmap;
         _fileNamePrefix = fileNamePrefix;
+        _autoSaveFilePath = Path.Combine(saveFolder, $"{fileNamePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.png");
         _baseImageSource = ImageUtils.ToBitmapSource(_bitmap);
 
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
@@ -112,7 +114,7 @@ public partial class EditorWindow : Window
         return rtb;
     }
 
-    private void RefreshClipboard() => ImageUtils.SetClipboard(RenderComposite());
+    private void RefreshClipboard() => ImageUtils.SetClipboard(RenderComposite(), _autoSaveFilePath);
 
     private void OnToolButtonClick(object sender, RoutedEventArgs e)
     {

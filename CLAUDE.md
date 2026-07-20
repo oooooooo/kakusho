@@ -228,9 +228,13 @@ edges) rather than comparing against one fixed color.
   "try new binding, roll back to the old one if registration fails" logic so a
   failed reassignment never silently leaves a shortcut dead.
 - **`AppSettings`** / **`HotkeyBinding`** — JSON settings at
-  `%APPDATA%\Wketch\settings.json`. `LoadFrom`/`SaveTo` take an explicit path
-  (the parameterless `Load`/`Save` just call those with the real path) so
-  tests can round-trip through a temp file instead of the user's real config.
+  `%APPDATA%\Wketch\settings.json`, including `SaveFolder` (defaults to the
+  user's Documents folder). `LoadFrom`/`SaveTo` take an explicit path (the
+  parameterless `Load`/`Save` just call those with the real path) so tests
+  can round-trip through a temp file instead of the user's real config. A
+  single `AppSettings` instance is loaded once in `App.OnStartup` and shared
+  between `HotkeyCoordinator` and `CaptureController` so a `SaveFolder`
+  change from `SettingsWindow` is picked up by the next capture immediately.
 - **`TrayIconFactory`** — builds the `NotifyIcon` + context menu; menu labels
   show the *current* hotkey binding and are refreshed after the settings
   window closes. The tray icon itself is `Icon.ExtractAssociatedIcon` on the
@@ -242,7 +246,9 @@ edges) rather than comparing against one fixed color.
 - **`CaptureController`** — orchestrates one capture: grab the foreground
   window's title (for the suggested filename — must run *before* any Wketch
   window steals foreground/title), snapshot the whole virtual screen, show
-  `SelectionOverlayWindow`, react to its completion event.
+  `SelectionOverlayWindow`, react to its completion event. Passes
+  `AppSettings.SaveFolder` through to the new `EditorWindow` so it knows
+  where to auto-save.
 - **`ScreenCapture`** — `GetSystemMetrics` for virtual screen bounds,
   GDI+ `CopyFromScreen` for the actual pixels.
 - **`ActiveWindowInfo`** — `GetForegroundWindow` + `GetWindowText`, sanitized
@@ -268,11 +274,20 @@ edges) rather than comparing against one fixed color.
   `Bitmap`) with its own payload record for cut/copy/paste; the final image
   is only produced by rendering the whole visual tree via
   `RenderTargetBitmap` at save/copy time. Undo is a `Stack<Action>` of
-  reversal closures pushed by every add/delete/move/resize/recolor.
+  reversal closures pushed by every add/delete/move/resize/recolor. On
+  construction it computes one `_autoSaveFilePath` (under the configured
+  `SaveFolder`, named from the foreground-window title + a capture-time
+  timestamp) that stays fixed for the window's lifetime; every
+  `RefreshClipboard()` call re-encodes the current composite to that same
+  path, so the on-disk file always reflects the latest edit without ever
+  needing an explicit save action, and without littering a new file per edit.
 - **`ImageUtils`** — `Bitmap` → `BitmapSource` (stamped at 96 DPI so 1 DIP ==
   1 pixel regardless of system scaling), PNG encoding, and clipboard-setting
-  (sets both the `"PNG"` format for apps that look for it and standard
-  `CF_DIB`/`Bitmap` for everything else, e.g. terminal image-paste bridges).
+  (sets the `"PNG"` format for apps that look for it, standard `CF_DIB`/
+  `Bitmap` for everything else, and — when `EditorWindow` passes its
+  `_autoSaveFilePath` — a `CF_HDROP` file-drop entry pointing at that same
+  auto-saved file, for apps that only paste images by file path, e.g.
+  terminal image-paste bridges like Claude Code's CLI).
 - **`ArrowGeometry`** — pure point math (no WPF types) for the arrow shape,
   kept free of UI dependencies specifically so it's unit-testable. Shaft/head
   thickness are independent of arrow length by construction (resizing an

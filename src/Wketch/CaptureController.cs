@@ -5,6 +5,13 @@ namespace Wketch;
 
 public sealed class CaptureController
 {
+    private readonly AppSettings _settings;
+
+    public CaptureController(AppSettings settings)
+    {
+        _settings = settings;
+    }
+
     public void StartCapture(TimeSpan delay)
     {
         // Must run before any Wketch window shows, otherwise this would report
@@ -25,7 +32,7 @@ public sealed class CaptureController
             if (region is { } selectedRegion)
             {
                 var bitmap = ScreenCapture.CaptureRegion(selectedRegion);
-                var editor = new EditorWindow(bitmap, sourceAppTitle);
+                var editor = new EditorWindow(bitmap, sourceAppTitle, _settings.SaveFolder);
                 editor.Show();
             }
         };

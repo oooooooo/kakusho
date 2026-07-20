@@ -22,12 +22,12 @@ public sealed class HotkeyCoordinator
     public bool CaptureNowRegistered => _captureNowId is not null;
     public bool CaptureDelayedRegistered => _captureDelayedId is not null;
 
-    public HotkeyCoordinator(HotkeyManager hotkeys, Action onCaptureNow, Action onCaptureDelayed)
+    public HotkeyCoordinator(HotkeyManager hotkeys, AppSettings settings, Action onCaptureNow, Action onCaptureDelayed)
     {
         _hotkeys = hotkeys;
         _onCaptureNow = onCaptureNow;
         _onCaptureDelayed = onCaptureDelayed;
-        Settings = AppSettings.Load();
+        Settings = settings;
 
         _captureNowId = _hotkeys.Register(Settings.CaptureNow.Modifiers, Settings.CaptureNow.Key, _onCaptureNow);
         _captureDelayedId = _hotkeys.Register(Settings.CaptureDelayed.Modifiers, Settings.CaptureDelayed.Key, _onCaptureDelayed);
