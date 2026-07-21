@@ -11,7 +11,7 @@ annotation, built as a system-tray WPF app.
   - Rectangle annotation
   - Mosaic/pixelation over a selected area
 - Captured/edited image is copied to the clipboard as PNG
-- `Ctrl+S` or `Ctrl+E` to save to a file
+- `Ctrl+S` to save (overwrite), `Ctrl+E` to save as (choose a file)
 
 ## Project layout
 
@@ -79,7 +79,8 @@ working, with an error shown in the window. Settings persist to
 configurable folder (Documents by default), and re-saved to the same path on
 every edit — no explicit save action needed. Change it from the "Settings..."
 window's "参照..." (Browse) button. This is also the file the clipboard's
-file-drop entry points at — see "Clipboard format" below.
+file-drop entry points at — see "Clipboard format" below, and the file
+`Ctrl+S` overwrites until you `Ctrl+E` (Save As) to a different location.
 
 **Capture flow**
 
@@ -113,29 +114,46 @@ default, so you can start drawing immediately without picking a tool first.
 | --- | --- | --- |
 | ⬚ (dashed) | Select | Drag a rubber-band over annotations to select all of them at once |
 | ▢ | Rectangle | Drag over the image to draw an outlined box |
+| ◯ | Ellipse | Drag over the image to draw an outlined oval, from one corner of its bounding box to the other |
 | ↗ | Arrow | Drag from the start point to where the arrowhead should point |
 | A | Text | Click to place a caret, type, then `Enter` to commit (`Esc` to cancel) |
+| ① | Numbered stamp | Click to place the next number (1, 2, 3, …) centered on the click point |
 | ▦ | Mosaic | Drag over the image to pixelate that area |
 
-Every annotation (rectangle, arrow, text, mosaic) stays live after it's placed:
-click it to select it, drag it to move it around, or drag its bottom-right
-handle to resize it. None of this is baked into the captured image until you
-save or copy — the final image is only composited at that point.
+Every annotation (rectangle, ellipse, arrow, text, stamp, mosaic) stays live
+after it's placed: click it to select it, drag it to move it around, or drag
+its bottom-right handle to resize it. None of this is baked into the captured
+image until you save or copy — the final image is only composited at that
+point.
 
 Clicking one annotation that's already part of a multi-selection (made with
 the select tool's rubber-band drag) keeps the whole group selected, so
 dragging any one of them moves all of them together.
 
-A color swatch row next to the tools sets the color used by Rectangle/Arrow/Text
-(Mosaic ignores it). The last swatch (`…`) opens a full color picker for any
-custom color.
+A color swatch row next to the tools sets the color used by
+Rectangle/Ellipse/Arrow/Text/numbered stamps (Mosaic ignores it). The last
+swatch (`…`) opens a full color picker for any custom color. A second row of
+three stroke-thickness swatches (thin/medium/thick) sets the outline width
+used by Rectangle/Ellipse/Arrow (an arrow's head scales with its thickness
+too). A third row of three line-style swatches (実線/点線/破線 — solid/dotted/
+dashed) applies to Rectangle/Ellipse only; an arrow's shaft is a single
+filled shape rather than a stroked line, so it stays solid regardless of this
+setting. Like the color swatches, clicking any of these rows while
+annotations are selected restyles them immediately instead of only affecting
+new annotations.
+
+A numbered stamp's number is always one more than the highest number
+currently on the canvas, so deleting/undoing the most recent stamp lets the
+next one placed reuse its number.
 
 | Action | How |
 | --- | --- |
 | Delete the selected annotation(s) | `Delete` or `Backspace` |
 | Cut / copy / paste the selected annotation(s) | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` (repeated `Ctrl+V` cascades further out each time) |
-| Undo the last add/move/resize/delete | `Ctrl+Z` |
-| Save to a PNG file | `Ctrl+S` / `Ctrl+E`, or the save icon |
+| Undo the last add/move/resize/recolor/delete | `Ctrl+Z` |
+| Redo | `Ctrl+Y` or `Ctrl+Shift+Z` |
+| Save (overwrite the current file, no prompt) | `Ctrl+S`, or the save icon |
+| Save As (prompt for a filename/location) | `Ctrl+E` |
 
 Resizing an arrow lengthens/shortens it without changing its shaft or
 arrowhead thickness.

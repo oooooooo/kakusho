@@ -269,18 +269,49 @@ edges) rather than comparing against one fixed color.
   exists instead of keeping the big overlay up.
 - **`EditorWindow`** — the annotation editor. Tools: Select (rubber-band
   marquee, also supports Shift+click to toggle items in/out of a
-  multi-selection), Rectangle, Arrow, Text, Mosaic. Every annotation is a
-  live, movable/resizable WPF overlay (never baked into the captured
-  `Bitmap`) with its own payload record for cut/copy/paste; the final image
-  is only produced by rendering the whole visual tree via
-  `RenderTargetBitmap` at save/copy time. Undo is a `Stack<Action>` of
-  reversal closures pushed by every add/delete/move/resize/recolor. On
+  multi-selection), Rectangle, Ellipse, Arrow, Text, numbered Stamp, Mosaic.
+  Every annotation is a live, movable/resizable WPF overlay (never baked into
+  the captured `Bitmap`) with its own payload record for cut/copy/paste; the
+  final image is only produced by rendering the whole visual tree via
+  `RenderTargetBitmap` at save/copy time. Rectangle/Ellipse/Arrow share a
+  selectable stroke thickness (`_currentThickness`, three swatch presets)
+  alongside the existing color swatch row — same "restyle the current
+  selection immediately" pattern as color, via `RethicknessSelectedAnnotations`/
+  `ApplyThickness` mirroring `RecolorSelectedAnnotations`/`RecolorAnnotation`.
+  A third swatch row selects `StrokeStyle` (Solid/Dotted/Dashed, via
+  `RestyleSelectedAnnotations`/`ApplyLineStyle`/`ApplyStrokeStyle`) but only
+  Rectangle/Ellipse carry it — Arrow's shaft/head render as one filled `Path`
+  geometry rather than a stroked shape, so `StrokeDashArray` has nothing to
+  attach to without a much bigger rework of `ArrowGeometry`; Arrow is left
+  solid-only, the same way Mosaic opts out of color. Numbered-stamp labels use
+  an explicit `FontFamily("Segoe UI Semibold")` rather than a bare `Bold`
+  weight on the default font, which read as too playful/rounded for a
+  business screenshot annotation. A numbered stamp's number is derived from
+  `1 + max(existing stamp numbers on
+  canvas)` at placement time rather than a separate mutable counter — that
+  makes numbering self-correcting across undo/redo/delete for free, with no
+  extra state to keep in sync with the undo stack. Undo/redo is a pair of
+  `Stack<(Action Undo, Action Redo)>` — every add/delete/move/resize/recolor
+  pushes both a reversal closure and a matching reapply closure onto the undo
+  stack (any new action clears the redo stack); `Undo()`/`Redo()` pop from one
+  stack, invoke, and push the same pair onto the other, so repeated undo/redo
+  toggles freely without losing history. Resize undo/redo in particular is
+  generalized as a `captureResizeSnapshot`/`restoreResizeSnapshot` pair on
+  `AddAnnotation` (captured once at drag-start and once at drag-end) rather
+  than a resize-specific reversal, since a plain "undo closure" can't also
+  serve as "redo" — arrows snapshot their end `Point` instead of a `Size`
+  since their shaft/head thickness must not scale with the bounding box. On
   construction it computes one `_autoSaveFilePath` (under the configured
   `SaveFolder`, named from the foreground-window title + a capture-time
   timestamp) that stays fixed for the window's lifetime; every
   `RefreshClipboard()` call re-encodes the current composite to that same
   path, so the on-disk file always reflects the latest edit without ever
   needing an explicit save action, and without littering a new file per edit.
+  This auto-save is entirely separate from the manual `Ctrl+S`/`Ctrl+E`
+  save actions: `_lastSavedFilePath` starts equal to `_autoSaveFilePath` but
+  is reassigned by `SaveAs` (`Ctrl+E`, prompts via `SaveFileDialog`) — so
+  `SaveOverwrite` (`Ctrl+S`, no dialog) always writes to whichever file the
+  user most recently chose, mirroring the conventional Save vs. Save As split.
 - **`ImageUtils`** — `Bitmap` → `BitmapSource` (stamped at 96 DPI so 1 DIP ==
   1 pixel regardless of system scaling), PNG encoding, and clipboard-setting
   (sets the `"PNG"` format for apps that look for it, standard `CF_DIB`/

@@ -17,6 +17,9 @@
                     <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
                           Data="M2,2 L18,2 L18,16 L2,16 Z"/>
                 </ToggleButton>
+                <ToggleButton Name="EllipseToolButton" Click="OnToolButtonClick" ToolTip="楕円">
+                    <Ellipse Width="34" Height="26" Stretch="Uniform" Stroke="Black" StrokeThickness="2"/>
+                </ToggleButton>
                 <ToggleButton Name="ArrowToolButton" Click="OnToolButtonClick" ToolTip="矢印">
                     <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -25,6 +28,15 @@
                 <ToggleButton Name="TextToolButton" Click="OnToolButtonClick" ToolTip="文字">
                     <Viewbox Width="36" Height="36" Stretch="Uniform">
                         <TextBlock Text="Aあ" FontWeight="Bold"/>
+                    </Viewbox>
+                </ToggleButton>
+                <ToggleButton Name="StampToolButton" Click="OnToolButtonClick" ToolTip="番号スタンプ">
+                    <Viewbox Width="36" Height="36" Stretch="Uniform">
+                        <Grid>
+                            <Ellipse Width="30" Height="30" Fill="Black"/>
+                            <TextBlock Text="1" FontFamily="Segoe UI Semibold" FontSize="16" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
                     </Viewbox>
                 </ToggleButton>
                 <ToggleButton Name="MosaicToolButton" Click="OnToolButtonClick" ToolTip="モザイク">
@@ -64,6 +76,36 @@
 
                 <Separator/>
 
+                <StackPanel Orientation="Horizontal">
+                    <Button Name="ThicknessThin" Click="OnThicknessButtonClick" Tag="4" Width="36" Height="36" Margin="2,0" ToolTip="細">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                    <Button Name="ThicknessMedium" Click="OnThicknessButtonClick" Tag="8" Width="36" Height="36" Margin="2,0" ToolTip="中">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                    <Button Name="ThicknessThick" Click="OnThicknessButtonClick" Tag="14" Width="36" Height="36" Margin="2,0" ToolTip="太">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="11" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                </StackPanel>
+
+                <Separator/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button Name="LineStyleSolid" Click="OnLineStyleButtonClick" Tag="Solid" Width="36" Height="36" Margin="2,0" ToolTip="実線">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="3"/>
+                    </Button>
+                    <Button Name="LineStyleDotted" Click="OnLineStyleButtonClick" Tag="Dotted" Width="36" Height="36" Margin="2,0" ToolTip="点線">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="3"
+                              StrokeDashArray="0 2" StrokeDashCap="Round"/>
+                    </Button>
+                    <Button Name="LineStyleDashed" Click="OnLineStyleButtonClick" Tag="Dashed" Width="36" Height="36" Margin="2,0" ToolTip="破線">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="3"
+                              StrokeDashArray="3 2"/>
+                    </Button>
+                </StackPanel>
+
+                <Separator/>
+
                 <Button Click="OnSaveClick" ToolTip="保存 (Ctrl+S)">
                     <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2" StrokeLineJoin="Round"
                           Data="M3,3 L3,17 L17,17 L17,7 L13,3 Z M6,3 L6,8 L14,8 M6,17 L6,11 L14,11 L14,17"/>
@@ -83,6 +125,11 @@
                                StrokeThickness="4"
                                IsHitTestVisible="False"
                                Visibility="Collapsed"/>
+                    <Ellipse Name="PreviewEllipse"
+                             Stroke="#FFFD065D"
+                             StrokeThickness="4"
+                             IsHitTestVisible="False"
+                             Visibility="Collapsed"/>
                     <Line Name="PreviewLine"
                           Stroke="#FFFD065D"
                           StrokeThickness="4"

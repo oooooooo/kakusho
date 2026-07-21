@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -27,33 +28,92 @@ public partial class EditorWindow : Window
     {
         Select,
         Rectangle,
+        Ellipse,
         Arrow,
         Text,
+        Stamp,
         Mosaic,
     }
 
-    private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color);
-    private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color);
+    /// <summary>
+    /// Named "StrokeStyle" (not "DashStyle") to avoid colliding with WPF's own
+    /// <see cref="System.Windows.Media.DashStyle"/> class. Arrows are excluded: their
+    /// shaft/head are a single filled <c>Path</c> geometry, not a stroked line, so
+    /// there's no <c>Stroke</c>/<c>StrokeDashArray</c> to apply this to without a
+    /// much larger rework of <c>ArrowGeometry</c>.
+    /// </summary>
+    private enum StrokeStyle
+    {
+        Solid,
+        Dotted,
+        Dashed,
+    }
+
+    private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color, double Thickness, StrokeStyle Style);
+    private sealed record EllipsePayload(Rect Rect, System.Drawing.Color Color, double Thickness, StrokeStyle Style);
+    private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color, double Thickness);
     private sealed record TextPayload(string Text, Point Position, System.Drawing.Color Color);
+    private sealed record StampPayload(int Number, Point Position, System.Drawing.Color Color);
     private sealed record MosaicPayload(Rect Rect);
 
-    private const int AnnotationThickness = 8;
-    private const int ArrowThickness = AnnotationThickness;
-    private const double ArrowHeadLength = ArrowThickness * 2 * 1.2;
-    private const double ArrowHeadWidth = ArrowThickness * 3 * 1.2;
+    private const double DefaultThickness = 8;
     private const int MosaicBlockSize = 12;
     private const double TextFontSize = 48;
+    private const double StampDiameter = 40;
+    private const double StampFontSize = 20;
     private const double ResizeHandleSize = 14;
     private const double PasteOffset = 24;
+
+    // Segoe UI Semibold reads as a plain, professional weight rather than the
+    // rounder/bolder "badge" look of a bare Bold FontWeight on the default family.
+    private static readonly System.Windows.Media.FontFamily StampFontFamily = new("Segoe UI Semibold");
+
+    private static double ArrowHeadLengthFor(double thickness) => thickness * 2 * 1.2;
+
+    private static double ArrowHeadWidthFor(double thickness) => thickness * 3 * 1.2;
+
+    /// <summary>
+    /// WPF's StrokeDashArray units are multiples of the stroke's own thickness, so
+    /// these patterns scale automatically with whatever thickness is selected.
+    /// Dotted uses a round <c>StrokeDashCap</c> so short dashes render as circular
+    /// dots instead of little rectangles.
+    /// </summary>
+    private static void ApplyStrokeStyle(System.Windows.Shapes.Shape shape, StrokeStyle style)
+    {
+        switch (style)
+        {
+            case StrokeStyle.Dotted:
+                // A zero-length dash with a round cap renders as a circular dot —
+                // the standard WPF idiom for a dotted stroke.
+                shape.StrokeDashArray = new System.Windows.Media.DoubleCollection { 0, 2 };
+                shape.StrokeDashCap = System.Windows.Media.PenLineCap.Round;
+                break;
+
+            case StrokeStyle.Dashed:
+                shape.StrokeDashArray = new System.Windows.Media.DoubleCollection { 3, 2 };
+                shape.StrokeDashCap = System.Windows.Media.PenLineCap.Flat;
+                break;
+
+            default:
+                shape.StrokeDashArray = null;
+                shape.StrokeDashCap = System.Windows.Media.PenLineCap.Flat;
+                break;
+        }
+    }
 
     private readonly System.Drawing.Bitmap _bitmap;
     private readonly string _fileNamePrefix;
     private readonly string _autoSaveFilePath;
+    private string _lastSavedFilePath;
     private readonly BitmapSource _baseImageSource;
     private ToggleButton[] _toolButtons = Array.Empty<ToggleButton>();
     private Button[] _colorSwatches = Array.Empty<Button>();
+    private Button[] _thicknessButtons = Array.Empty<Button>();
+    private Button[] _lineStyleButtons = Array.Empty<Button>();
     private Tool _activeTool = Tool.Rectangle;
     private System.Drawing.Color _currentColor = System.Drawing.Color.FromArgb(255, 253, 6, 93);
+    private double _currentThickness = DefaultThickness;
+    private StrokeStyle _currentStrokeStyle = StrokeStyle.Solid;
 
     private Point _dragStart;
     private bool _isDragging;
@@ -63,9 +123,11 @@ public partial class EditorWindow : Window
     private readonly HashSet<FrameworkElement> _selectedAnnotations = new();
     private readonly Dictionary<FrameworkElement, FrameworkElement> _selectionOutlines = new();
     private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
+    private readonly Dictionary<FrameworkElement, Action<double>> _arrowThicknessSetters = new();
     private List<object>? _annotationClipboard;
     private readonly PasteCascade _pasteCascade = new();
-    private readonly Stack<Action> _undoStack = new();
+    private readonly Stack<(Action Undo, Action Redo)> _undoStack = new();
+    private readonly Stack<(Action Undo, Action Redo)> _redoStack = new();
 
     public EditorWindow(System.Drawing.Bitmap bitmap, string fileNamePrefix, string saveFolder)
     {
@@ -73,20 +135,28 @@ public partial class EditorWindow : Window
         _bitmap = bitmap;
         _fileNamePrefix = fileNamePrefix;
         _autoSaveFilePath = Path.Combine(saveFolder, $"{fileNamePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        _lastSavedFilePath = _autoSaveFilePath;
         _baseImageSource = ImageUtils.ToBitmapSource(_bitmap);
 
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
         MaxHeight = SystemParameters.WorkArea.Height * 0.95;
 
-        _toolButtons = new[] { SelectToolButton, RectangleToolButton, ArrowToolButton, TextToolButton, MosaicToolButton };
+        _toolButtons = new[]
+        {
+            SelectToolButton, RectangleToolButton, EllipseToolButton, ArrowToolButton, TextToolButton, StampToolButton, MosaicToolButton,
+        };
         _colorSwatches = new[]
         {
             ColorPink, ColorRed, ColorOrange, ColorYellow, ColorGreen, ColorBlue, ColorBlack, ColorWhite, ColorMoreButton,
         };
+        _thicknessButtons = new[] { ThicknessThin, ThicknessMedium, ThicknessThick };
+        _lineStyleButtons = new[] { LineStyleSolid, LineStyleDotted, LineStyleDashed };
 
         RectangleToolButton.IsChecked = true;
         SelectSwatch(ColorPink);
-        UpdatePreviewColor();
+        SelectThicknessButton(ThicknessMedium);
+        SelectLineStyleButton(LineStyleSolid);
+        UpdatePreviewStyle();
 
         CapturedImage.Source = _baseImageSource;
         CapturedImage.Width = _bitmap.Width;
@@ -136,6 +206,10 @@ public partial class EditorWindow : Window
         {
             _activeTool = Tool.Rectangle;
         }
+        else if (ReferenceEquals(sender, EllipseToolButton))
+        {
+            _activeTool = Tool.Ellipse;
+        }
         else if (ReferenceEquals(sender, ArrowToolButton))
         {
             _activeTool = Tool.Arrow;
@@ -143,6 +217,10 @@ public partial class EditorWindow : Window
         else if (ReferenceEquals(sender, TextToolButton))
         {
             _activeTool = Tool.Text;
+        }
+        else if (ReferenceEquals(sender, StampToolButton))
+        {
+            _activeTool = Tool.Stamp;
         }
         else if (ReferenceEquals(sender, MosaicToolButton))
         {
@@ -159,7 +237,7 @@ public partial class EditorWindow : Window
 
         _currentColor = System.Drawing.ColorTranslator.FromHtml(hex);
         SelectSwatch(button);
-        UpdatePreviewColor();
+        UpdatePreviewStyle();
         RecolorSelectedAnnotations(_currentColor);
     }
 
@@ -170,7 +248,7 @@ public partial class EditorWindow : Window
         {
             _currentColor = dialog.Color;
             SelectSwatch(ColorMoreButton);
-            UpdatePreviewColor();
+            UpdatePreviewStyle();
             RecolorSelectedAnnotations(_currentColor);
         }
     }
@@ -202,15 +280,25 @@ public partial class EditorWindow : Window
             return;
         }
 
-        PushUndo(() =>
-        {
-            foreach (var (root, oldColor) in previousColors)
+        PushUndo(
+            undo: () =>
             {
-                RecolorAnnotation(root, oldColor);
-            }
+                foreach (var (root, oldColor) in previousColors)
+                {
+                    RecolorAnnotation(root, oldColor);
+                }
 
-            RefreshClipboard();
-        });
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                foreach (var root in previousColors.Keys)
+                {
+                    RecolorAnnotation(root, color);
+                }
+
+                RefreshClipboard();
+            });
 
         RefreshClipboard();
     }
@@ -236,6 +324,15 @@ public partial class EditorWindow : Window
                 _annotationPayloads[root] = r with { Color = color };
                 break;
 
+            case EllipsePayload el:
+                if (visual is System.Windows.Shapes.Ellipse ellipseVisual)
+                {
+                    ellipseVisual.Stroke = brush;
+                }
+
+                _annotationPayloads[root] = el with { Color = color };
+                break;
+
             case ArrowPayload a:
                 if (visual is System.Windows.Shapes.Path arrowPath)
                 {
@@ -253,6 +350,15 @@ public partial class EditorWindow : Window
 
                 _annotationPayloads[root] = t with { Color = color };
                 break;
+
+            case StampPayload s:
+                if (visual is Viewbox { Child: Grid { Children: [System.Windows.Shapes.Ellipse stampEllipse, ..] } })
+                {
+                    stampEllipse.Fill = brush;
+                }
+
+                _annotationPayloads[root] = s with { Color = color };
+                break;
         }
     }
 
@@ -263,11 +369,17 @@ public partial class EditorWindow : Window
             case RectanglePayload r:
                 color = r.Color;
                 return true;
+            case EllipsePayload el:
+                color = el.Color;
+                return true;
             case ArrowPayload a:
                 color = a.Color;
                 return true;
             case TextPayload t:
                 color = t.Color;
+                return true;
+            case StampPayload s:
+                color = s.Color;
                 return true;
             default:
                 color = default;
@@ -287,33 +399,313 @@ public partial class EditorWindow : Window
         selected.BorderBrush = System.Windows.Media.Brushes.DeepSkyBlue;
     }
 
-    private void UpdatePreviewColor()
+    private void OnThicknessButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tagText } button ||
+            !double.TryParse(tagText, NumberStyles.Float, CultureInfo.InvariantCulture, out var thickness))
+        {
+            return;
+        }
+
+        _currentThickness = thickness;
+        SelectThicknessButton(button);
+        UpdatePreviewStyle();
+        RethicknessSelectedAnnotations(thickness);
+    }
+
+    private void SelectThicknessButton(Button selected)
+    {
+        foreach (var button in _thicknessButtons)
+        {
+            button.BorderThickness = new Thickness(1);
+            button.BorderBrush = System.Windows.Media.Brushes.Black;
+        }
+
+        selected.BorderThickness = new Thickness(3);
+        selected.BorderBrush = System.Windows.Media.Brushes.DeepSkyBlue;
+    }
+
+    /// <summary>
+    /// Mirrors <see cref="RecolorSelectedAnnotations"/>: if any annotations are
+    /// selected, clicking a thickness swatch restyles them immediately. Text/Mosaic/
+    /// Stamp have no stroke-thickness concept and are left alone.
+    /// </summary>
+    private void RethicknessSelectedAnnotations(double thickness)
+    {
+        if (_selectedAnnotations.Count == 0)
+        {
+            return;
+        }
+
+        var previousThicknesses = new Dictionary<FrameworkElement, double>();
+        foreach (var root in _selectedAnnotations)
+        {
+            if (_annotationPayloads.TryGetValue(root, out var payload) && TryGetThickness(payload, out var oldThickness))
+            {
+                previousThicknesses[root] = oldThickness;
+                ApplyThickness(root, thickness);
+            }
+        }
+
+        if (previousThicknesses.Count == 0)
+        {
+            return;
+        }
+
+        PushUndo(
+            undo: () =>
+            {
+                foreach (var (root, oldThickness) in previousThicknesses)
+                {
+                    ApplyThickness(root, oldThickness);
+                }
+
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                foreach (var root in previousThicknesses.Keys)
+                {
+                    ApplyThickness(root, thickness);
+                }
+
+                RefreshClipboard();
+            });
+
+        RefreshClipboard();
+    }
+
+    /// <summary>
+    /// Rectangle/Ellipse only need their Stroke updated. Arrow geometry (shaft/head
+    /// size) is derived from thickness, so it goes through the rebuild delegate an
+    /// arrow registers in <see cref="_arrowThicknessSetters"/> at creation time
+    /// instead of a simple property set.
+    /// </summary>
+    private void ApplyThickness(FrameworkElement root, double thickness)
+    {
+        if (root is not Grid grid || grid.Children.Count == 0 || !_annotationPayloads.TryGetValue(root, out var payload))
+        {
+            return;
+        }
+
+        var visual = grid.Children[0];
+
+        switch (payload)
+        {
+            case RectanglePayload r:
+                if (visual is System.Windows.Shapes.Rectangle rectVisual)
+                {
+                    rectVisual.StrokeThickness = thickness;
+                }
+
+                _annotationPayloads[root] = r with { Thickness = thickness };
+                break;
+
+            case EllipsePayload el:
+                if (visual is System.Windows.Shapes.Ellipse ellipseVisual)
+                {
+                    ellipseVisual.StrokeThickness = thickness;
+                }
+
+                _annotationPayloads[root] = el with { Thickness = thickness };
+                break;
+
+            case ArrowPayload a:
+                if (_arrowThicknessSetters.TryGetValue(root, out var setThickness))
+                {
+                    setThickness(thickness);
+                }
+
+                _annotationPayloads[root] = a with { Thickness = thickness };
+                break;
+        }
+    }
+
+    private static bool TryGetThickness(object payload, out double thickness)
+    {
+        switch (payload)
+        {
+            case RectanglePayload r:
+                thickness = r.Thickness;
+                return true;
+            case EllipsePayload el:
+                thickness = el.Thickness;
+                return true;
+            case ArrowPayload a:
+                thickness = a.Thickness;
+                return true;
+            default:
+                thickness = default;
+                return false;
+        }
+    }
+
+    private void OnLineStyleButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tagText } button || !Enum.TryParse<StrokeStyle>(tagText, out var style))
+        {
+            return;
+        }
+
+        _currentStrokeStyle = style;
+        SelectLineStyleButton(button);
+        UpdatePreviewStyle();
+        RestyleSelectedAnnotations(style);
+    }
+
+    private void SelectLineStyleButton(Button selected)
+    {
+        foreach (var button in _lineStyleButtons)
+        {
+            button.BorderThickness = new Thickness(1);
+            button.BorderBrush = System.Windows.Media.Brushes.Black;
+        }
+
+        selected.BorderThickness = new Thickness(3);
+        selected.BorderBrush = System.Windows.Media.Brushes.DeepSkyBlue;
+    }
+
+    /// <summary>
+    /// Mirrors <see cref="RecolorSelectedAnnotations"/>/<see cref="RethicknessSelectedAnnotations"/>.
+    /// Only Rectangle/Ellipse have a line style to change; Arrow is a filled shape
+    /// (see <see cref="StrokeStyle"/>) and is left alone, same as Text/Mosaic/Stamp.
+    /// </summary>
+    private void RestyleSelectedAnnotations(StrokeStyle style)
+    {
+        if (_selectedAnnotations.Count == 0)
+        {
+            return;
+        }
+
+        var previousStyles = new Dictionary<FrameworkElement, StrokeStyle>();
+        foreach (var root in _selectedAnnotations)
+        {
+            if (_annotationPayloads.TryGetValue(root, out var payload) && TryGetLineStyle(payload, out var oldStyle))
+            {
+                previousStyles[root] = oldStyle;
+                ApplyLineStyle(root, style);
+            }
+        }
+
+        if (previousStyles.Count == 0)
+        {
+            return;
+        }
+
+        PushUndo(
+            undo: () =>
+            {
+                foreach (var (root, oldStyle) in previousStyles)
+                {
+                    ApplyLineStyle(root, oldStyle);
+                }
+
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                foreach (var root in previousStyles.Keys)
+                {
+                    ApplyLineStyle(root, style);
+                }
+
+                RefreshClipboard();
+            });
+
+        RefreshClipboard();
+    }
+
+    private void ApplyLineStyle(FrameworkElement root, StrokeStyle style)
+    {
+        if (root is not Grid grid || grid.Children.Count == 0 || !_annotationPayloads.TryGetValue(root, out var payload))
+        {
+            return;
+        }
+
+        var visual = grid.Children[0];
+
+        switch (payload)
+        {
+            case RectanglePayload r:
+                if (visual is System.Windows.Shapes.Rectangle rectVisual)
+                {
+                    ApplyStrokeStyle(rectVisual, style);
+                }
+
+                _annotationPayloads[root] = r with { Style = style };
+                break;
+
+            case EllipsePayload el:
+                if (visual is System.Windows.Shapes.Ellipse ellipseVisual)
+                {
+                    ApplyStrokeStyle(ellipseVisual, style);
+                }
+
+                _annotationPayloads[root] = el with { Style = style };
+                break;
+        }
+    }
+
+    private static bool TryGetLineStyle(object payload, out StrokeStyle style)
+    {
+        switch (payload)
+        {
+            case RectanglePayload r:
+                style = r.Style;
+                return true;
+            case EllipsePayload el:
+                style = el.Style;
+                return true;
+            default:
+                style = default;
+                return false;
+        }
+    }
+
+    private void UpdatePreviewStyle()
     {
         var brush = ColorBrush(_currentColor);
         PreviewRect.Stroke = brush;
-        PreviewRect.StrokeThickness = AnnotationThickness;
+        PreviewRect.StrokeThickness = _currentThickness;
+        ApplyStrokeStyle(PreviewRect, _currentStrokeStyle);
+        PreviewEllipse.Stroke = brush;
+        PreviewEllipse.StrokeThickness = _currentThickness;
+        ApplyStrokeStyle(PreviewEllipse, _currentStrokeStyle);
         PreviewLine.Stroke = brush;
-        PreviewLine.StrokeThickness = ArrowThickness;
+        PreviewLine.StrokeThickness = _currentThickness;
     }
 
     private static System.Windows.Media.SolidColorBrush ColorBrush(System.Drawing.Color color) =>
         new(System.Windows.Media.Color.FromArgb(color.A, color.R, color.G, color.B));
 
-    private void OnSaveClick(object sender, RoutedEventArgs e) => SaveToFile();
+    private void OnSaveClick(object sender, RoutedEventArgs e) => SaveOverwrite();
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
         bool textBoxActive = _activeTextBox is not null;
 
-        if (ctrl && (e.Key == Key.S || e.Key == Key.E))
+        if (ctrl && e.Key == Key.S)
         {
-            SaveToFile();
+            SaveOverwrite();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.Z && !textBoxActive)
+        else if (ctrl && e.Key == Key.E)
+        {
+            SaveAs();
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.Z && !shift && !textBoxActive)
         {
             Undo();
+            e.Handled = true;
+        }
+        else if (ctrl && (e.Key == Key.Y || (e.Key == Key.Z && shift)) && !textBoxActive)
+        {
+            // Ctrl+Y is the Windows-standard redo shortcut; Ctrl+Shift+Z covers the
+            // convention many web/Mac apps use instead.
+            Redo();
             e.Handled = true;
         }
         else if (ctrl && e.Key == Key.C && !textBoxActive && _selectedAnnotations.Count > 0)
@@ -338,7 +730,18 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void PushUndo(Action undo) => _undoStack.Push(undo);
+    /// <summary>
+    /// Registers a reversible action just performed. <paramref name="redo"/> must
+    /// reproduce the exact same end state <paramref name="undo"/> reverses from —
+    /// it's what re-applies the action if the user undoes and then redoes it.
+    /// Any new action clears the redo stack, matching standard editor behavior:
+    /// redo history is only valid for a straight-line undo you haven't diverged from.
+    /// </summary>
+    private void PushUndo(Action undo, Action redo)
+    {
+        _undoStack.Push((undo, redo));
+        _redoStack.Clear();
+    }
 
     private void Undo()
     {
@@ -347,7 +750,21 @@ public partial class EditorWindow : Window
             return;
         }
 
-        _undoStack.Pop().Invoke();
+        var entry = _undoStack.Pop();
+        entry.Undo();
+        _redoStack.Push(entry);
+    }
+
+    private void Redo()
+    {
+        if (_redoStack.Count == 0)
+        {
+            return;
+        }
+
+        var entry = _redoStack.Pop();
+        entry.Redo();
+        _undoStack.Push(entry);
     }
 
     private void ClearSelection()
@@ -431,15 +848,26 @@ public partial class EditorWindow : Window
 
         _selectedAnnotations.Clear();
 
-        PushUndo(() =>
-        {
-            foreach (var (root, index) in restoreEntries.OrderBy(entry => entry.Index))
+        PushUndo(
+            undo: () =>
             {
-                PreviewCanvas.Children.Insert(Math.Min(index, PreviewCanvas.Children.Count), root);
-            }
+                foreach (var (root, index) in restoreEntries.OrderBy(entry => entry.Index))
+                {
+                    PreviewCanvas.Children.Insert(Math.Min(index, PreviewCanvas.Children.Count), root);
+                }
 
-            RefreshClipboard();
-        });
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                foreach (var (root, _) in restoreEntries)
+                {
+                    PreviewCanvas.Children.Remove(root);
+                    _selectedAnnotations.Remove(root);
+                }
+
+                RefreshClipboard();
+            });
 
         RefreshClipboard();
     }
@@ -486,12 +914,15 @@ public partial class EditorWindow : Window
         {
             FrameworkElement? pasted = payload switch
             {
-                RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color),
+                RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color, r.Thickness, r.Style),
+                EllipsePayload el => AddEllipseAnnotation(Offset(el.Rect, offset), el.Color, el.Thickness, el.Style),
                 ArrowPayload a => AddArrowAnnotation(
                     new Point(a.Start.X + offset, a.Start.Y + offset),
                     new Point(a.End.X + offset, a.End.Y + offset),
-                    a.Color),
+                    a.Color,
+                    a.Thickness),
                 TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + offset, t.Position.Y + offset), t.Color),
+                StampPayload s => AddStampAnnotation(s.Number, new Point(s.Position.X + offset, s.Position.Y + offset), s.Color),
                 MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, offset)),
                 _ => null,
             };
@@ -507,7 +938,16 @@ public partial class EditorWindow : Window
 
     private static Rect Offset(Rect rect, double delta) => new(rect.X + delta, rect.Y + delta, rect.Width, rect.Height);
 
-    private void SaveToFile()
+    /// <summary>
+    /// `Ctrl+S`: writes straight to <see cref="_lastSavedFilePath"/> — the location
+    /// from the most recent <see cref="SaveAs"/>, or the auto-save path if the user
+    /// has never explicitly chosen one — with no dialog, like a normal "Save".
+    /// </summary>
+    private void SaveOverwrite() =>
+        File.WriteAllBytes(_lastSavedFilePath, ImageUtils.EncodeAsPng(RenderComposite()));
+
+    /// <summary>`Ctrl+E`: prompts for a filename/location, like "Save As".</summary>
+    private void SaveAs()
     {
         var dialog = new SaveFileDialog
         {
@@ -517,7 +957,8 @@ public partial class EditorWindow : Window
 
         if (dialog.ShowDialog() == true)
         {
-            File.WriteAllBytes(dialog.FileName, ImageUtils.EncodeAsPng(RenderComposite()));
+            _lastSavedFilePath = dialog.FileName;
+            File.WriteAllBytes(_lastSavedFilePath, ImageUtils.EncodeAsPng(RenderComposite()));
         }
     }
 
@@ -556,6 +997,12 @@ public partial class EditorWindow : Window
             return;
         }
 
+        if (_activeTool == Tool.Stamp)
+        {
+            PlaceStamp(position);
+            return;
+        }
+
         _dragStart = position;
         _isDragging = true;
         PreviewCanvas.CaptureMouse();
@@ -565,6 +1012,10 @@ public partial class EditorWindow : Window
             PreviewLine.X1 = PreviewLine.X2 = position.X;
             PreviewLine.Y1 = PreviewLine.Y2 = position.Y;
             PreviewLine.Visibility = Visibility.Visible;
+        }
+        else if (_activeTool == Tool.Ellipse)
+        {
+            PreviewEllipse.Visibility = Visibility.Visible;
         }
         else
         {
@@ -595,6 +1046,16 @@ public partial class EditorWindow : Window
         {
             PreviewLine.X2 = current.X;
             PreviewLine.Y2 = current.Y;
+            return;
+        }
+
+        if (_activeTool == Tool.Ellipse)
+        {
+            var ellipseRect = NormalizedRect(_dragStart, current);
+            Canvas.SetLeft(PreviewEllipse, ellipseRect.X);
+            Canvas.SetTop(PreviewEllipse, ellipseRect.Y);
+            PreviewEllipse.Width = ellipseRect.Width;
+            PreviewEllipse.Height = ellipseRect.Height;
             return;
         }
 
@@ -640,6 +1101,7 @@ public partial class EditorWindow : Window
 
         PreviewRect.Visibility = Visibility.Collapsed;
         PreviewLine.Visibility = Visibility.Collapsed;
+        PreviewEllipse.Visibility = Visibility.Collapsed;
 
         if (_activeTool == Tool.Arrow)
         {
@@ -648,7 +1110,17 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddArrowAnnotation(_dragStart, current, _currentColor);
+            AddArrowAnnotation(_dragStart, current, _currentColor, _currentThickness);
+        }
+        else if (_activeTool == Tool.Ellipse)
+        {
+            var rect = NormalizedRect(_dragStart, current);
+            if (rect.Width < 2 || rect.Height < 2)
+            {
+                return;
+            }
+
+            AddEllipseAnnotation(rect, _currentColor, _currentThickness, _currentStrokeStyle);
         }
         else
         {
@@ -658,9 +1130,28 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddRectangleAnnotation(rect, _currentColor);
+            AddRectangleAnnotation(rect, _currentColor, _currentThickness, _currentStrokeStyle);
         }
 
+        RefreshClipboard();
+    }
+
+    /// <summary>
+    /// The next stamp's number is derived from the highest number currently on the
+    /// canvas, not a separate counter — this makes numbering self-correcting across
+    /// undo/redo/delete without any extra state to keep in sync with the undo stack.
+    /// </summary>
+    private void PlaceStamp(Point position)
+    {
+        int nextNumber = 1 + PreviewCanvas.Children
+            .OfType<FrameworkElement>()
+            .Select(root => _annotationPayloads.TryGetValue(root, out var payload) ? payload : null)
+            .OfType<StampPayload>()
+            .Select(s => s.Number)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        AddStampAnnotation(nextNumber, position, _currentColor);
         RefreshClipboard();
     }
 
@@ -751,16 +1242,31 @@ public partial class EditorWindow : Window
         PreviewCanvas.Children.Remove(textBox);
     }
 
-    private FrameworkElement AddRectangleAnnotation(Rect rect, System.Drawing.Color color)
+    private FrameworkElement AddRectangleAnnotation(Rect rect, System.Drawing.Color color, double thickness, StrokeStyle style)
     {
         var visual = new System.Windows.Shapes.Rectangle
         {
             Stroke = ColorBrush(color),
-            StrokeThickness = AnnotationThickness,
+            StrokeThickness = thickness,
             Fill = System.Windows.Media.Brushes.Transparent,
         };
+        ApplyStrokeStyle(visual, style);
         var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
-        _annotationPayloads[root] = new RectanglePayload(rect, color);
+        _annotationPayloads[root] = new RectanglePayload(rect, color, thickness, style);
+        return root;
+    }
+
+    private FrameworkElement AddEllipseAnnotation(Rect rect, System.Drawing.Color color, double thickness, StrokeStyle style)
+    {
+        var visual = new System.Windows.Shapes.Ellipse
+        {
+            Stroke = ColorBrush(color),
+            StrokeThickness = thickness,
+            Fill = System.Windows.Media.Brushes.Transparent,
+        };
+        ApplyStrokeStyle(visual, style);
+        var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
+        _annotationPayloads[root] = new EllipsePayload(rect, color, thickness, style);
         return root;
     }
 
@@ -768,9 +1274,11 @@ public partial class EditorWindow : Window
     /// Unlike the other annotation types, an arrow's resize handle doesn't scale its
     /// bounding box (that would also scale the shaft/head thickness); it instead
     /// moves the tip (<c>currentEnd</c>) and rebuilds the geometry from scratch each
-    /// time with the same fixed thickness/head-size constants.
+    /// time. Thickness changes go through the same rebuild via <c>currentThickness</c>
+    /// (registered in <see cref="_arrowThicknessSetters"/>), so head length/width stay
+    /// proportional to whatever thickness is currently set rather than a fixed constant.
     /// </summary>
-    private FrameworkElement AddArrowAnnotation(Point start, Point end, System.Drawing.Color color)
+    private FrameworkElement AddArrowAnnotation(Point start, Point end, System.Drawing.Color color, double thickness)
     {
         var path = new System.Windows.Shapes.Path
         {
@@ -779,13 +1287,15 @@ public partial class EditorWindow : Window
         };
 
         var currentEnd = end;
-        var undoEnd = end;
+        var currentThickness = thickness;
         Grid? root = null;
-        double pad = (Math.Max(ArrowThickness, ArrowHeadWidth) / 2.0) + 2;
 
         (double Width, double Height, Point Position) Rebuild()
         {
-            var points = ArrowGeometry.Compute(start.X, start.Y, currentEnd.X, currentEnd.Y, ArrowThickness, ArrowHeadLength, ArrowHeadWidth);
+            var headLength = ArrowHeadLengthFor(currentThickness);
+            var headWidth = ArrowHeadWidthFor(currentThickness);
+            var points = ArrowGeometry.Compute(start.X, start.Y, currentEnd.X, currentEnd.Y, currentThickness, headLength, headWidth);
+            double pad = (Math.Max(currentThickness, headWidth) / 2.0) + 2;
 
             // Deliberately not the tight bounding box of `points`: that box's
             // extremes flip between the shaft's and the head's corners as the arrow
@@ -824,7 +1334,6 @@ public partial class EditorWindow : Window
 
         root = (Grid)AddAnnotation(
             path, initialWidth, initialHeight, initialPosition,
-            onResizeBegin: () => undoEnd = currentEnd,
             onResizeDrag: (dx, dy) =>
             {
                 currentEnd = new Point(currentEnd.X + dx, currentEnd.Y + dy);
@@ -832,15 +1341,24 @@ public partial class EditorWindow : Window
                 Canvas.SetLeft(root!, pos.X);
                 Canvas.SetTop(root!, pos.Y);
             },
-            onResizeUndo: () =>
+            captureResizeSnapshot: () => currentEnd,
+            restoreResizeSnapshot: snapshot =>
             {
-                currentEnd = undoEnd;
+                currentEnd = (Point)snapshot!;
                 var (_, _, pos) = Rebuild();
                 Canvas.SetLeft(root!, pos.X);
                 Canvas.SetTop(root!, pos.Y);
             });
 
-        _annotationPayloads[root] = new ArrowPayload(start, end, color);
+        _arrowThicknessSetters[root] = t =>
+        {
+            currentThickness = t;
+            var (_, _, pos) = Rebuild();
+            Canvas.SetLeft(root!, pos.X);
+            Canvas.SetTop(root!, pos.Y);
+        };
+
+        _annotationPayloads[root] = new ArrowPayload(start, end, color, thickness);
         return root;
     }
 
@@ -885,6 +1403,35 @@ public partial class EditorWindow : Window
     }
 
     /// <summary>
+    /// <paramref name="position"/> is the click point the stamp is centered on (unlike
+    /// Text/Rectangle/etc., which treat their position as a top-left corner) — wrapped
+    /// in a Viewbox like Text so the number label scales along with a resize.
+    /// </summary>
+    private FrameworkElement AddStampAnnotation(int number, Point position, System.Drawing.Color color)
+    {
+        var circle = new System.Windows.Shapes.Ellipse { Fill = ColorBrush(color) };
+        var label = new TextBlock
+        {
+            Text = number.ToString(CultureInfo.InvariantCulture),
+            FontFamily = StampFontFamily,
+            FontWeight = FontWeights.Normal,
+            FontSize = StampFontSize,
+            Foreground = System.Windows.Media.Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var content = new Grid();
+        content.Children.Add(circle);
+        content.Children.Add(label);
+
+        var viewbox = new Viewbox { Child = content, Stretch = System.Windows.Media.Stretch.Fill };
+        var topLeft = new Point(position.X - (StampDiameter / 2), position.Y - (StampDiameter / 2));
+        var root = AddAnnotation(viewbox, StampDiameter, StampDiameter, topLeft);
+        _annotationPayloads[root] = new StampPayload(number, position, color);
+        return root;
+    }
+
+    /// <summary>
     /// Wraps an annotation visual so it can be dragged anywhere after the fact (an
     /// invisible layer covering its bounds) and resized via a small handle at its
     /// bottom-right corner. <paramref name="visual"/> is never baked into the
@@ -894,17 +1441,29 @@ public partial class EditorWindow : Window
     /// If this annotation is part of the current multi-selection when a drag on its
     /// move-area starts, every other selected annotation moves along with it.
     ///
-    /// By default resizing adjusts <paramref name="visual"/>'s Width/Height directly.
-    /// Pass <paramref name="onResizeDrag"/> (plus <paramref name="onResizeBegin"/>/
-    /// <paramref name="onResizeUndo"/>) to override that — used by arrows, whose
-    /// shaft/head thickness must not scale with the bounding box.
+    /// By default resizing adjusts <paramref name="visual"/>'s Width/Height directly,
+    /// and undo/redo snapshot that same Size. Pass <paramref name="onResizeDrag"/>
+    /// (plus <paramref name="captureResizeSnapshot"/>/<paramref name="restoreResizeSnapshot"/>)
+    /// to override that — used by arrows, whose shaft/head thickness must not scale
+    /// with the bounding box; there the snapshot is the arrow's end point instead of a Size.
+    /// <paramref name="captureResizeSnapshot"/> is called once when a resize drag starts
+    /// and once when it ends, so <paramref name="restoreResizeSnapshot"/> can put either
+    /// endpoint back — the same pair of snapshots backs both undo and redo.
     /// </summary>
     private FrameworkElement AddAnnotation(
         FrameworkElement visual, double width, double height, Point position,
-        Action? onResizeBegin = null,
         Action<double, double>? onResizeDrag = null,
-        Action? onResizeUndo = null)
+        Func<object>? captureResizeSnapshot = null,
+        Action<object>? restoreResizeSnapshot = null)
     {
+        Func<object> captureSnapshot = captureResizeSnapshot ?? (() => new Size(visual.Width, visual.Height));
+        Action<object> restoreSnapshot = restoreResizeSnapshot ?? (snapshot =>
+        {
+            var size = (Size)snapshot;
+            visual.Width = size.Width;
+            visual.Height = size.Height;
+        });
+
         visual.Width = width;
         visual.Height = height;
 
@@ -962,12 +1521,18 @@ public partial class EditorWindow : Window
         Canvas.SetLeft(root, position.X);
         Canvas.SetTop(root, position.Y);
         PreviewCanvas.Children.Add(root);
-        PushUndo(() =>
-        {
-            PreviewCanvas.Children.Remove(root);
-            _selectedAnnotations.Remove(root);
-            RefreshClipboard();
-        });
+        PushUndo(
+            undo: () =>
+            {
+                PreviewCanvas.Children.Remove(root);
+                _selectedAnnotations.Remove(root);
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                PreviewCanvas.Children.Add(root);
+                RefreshClipboard();
+            });
 
         Point? moveDragStart = null;
         var moveOriginalPositions = new Dictionary<FrameworkElement, Point>();
@@ -1033,21 +1598,35 @@ public partial class EditorWindow : Window
             moveArea.ReleaseMouseCapture();
 
             var restorePositions = new Dictionary<FrameworkElement, Point>(moveOriginalPositions);
-            PushUndo(() =>
-            {
-                foreach (var (selected, original) in restorePositions)
+            var finalPositions = restorePositions.Keys.ToDictionary(
+                selected => selected,
+                selected => new Point(Canvas.GetLeft(selected), Canvas.GetTop(selected)));
+            PushUndo(
+                undo: () =>
                 {
-                    Canvas.SetLeft(selected, original.X);
-                    Canvas.SetTop(selected, original.Y);
-                }
+                    foreach (var (selected, original) in restorePositions)
+                    {
+                        Canvas.SetLeft(selected, original.X);
+                        Canvas.SetTop(selected, original.Y);
+                    }
 
-                RefreshClipboard();
-            });
+                    RefreshClipboard();
+                },
+                redo: () =>
+                {
+                    foreach (var (selected, final) in finalPositions)
+                    {
+                        Canvas.SetLeft(selected, final.X);
+                        Canvas.SetTop(selected, final.Y);
+                    }
+
+                    RefreshClipboard();
+                });
             RefreshClipboard();
         };
 
         Point? resizeDragStart = null;
-        Size resizeOriginalSize = default;
+        object? resizeBeforeSnapshot = null;
         resizeHandle.MouseLeftButtonDown += (_, e) =>
         {
             if (!_selectedAnnotations.Contains(root))
@@ -1056,8 +1635,7 @@ public partial class EditorWindow : Window
             }
 
             resizeDragStart = e.GetPosition(PreviewCanvas);
-            resizeOriginalSize = new Size(visual.Width, visual.Height);
-            onResizeBegin?.Invoke();
+            resizeBeforeSnapshot = captureSnapshot();
             resizeHandle.CaptureMouse();
             e.Handled = true;
         };
@@ -1091,24 +1669,19 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            if (onResizeUndo is not null)
-            {
-                PushUndo(() =>
+            var before = resizeBeforeSnapshot!;
+            var after = captureSnapshot();
+            PushUndo(
+                undo: () =>
                 {
-                    onResizeUndo();
+                    restoreSnapshot(before);
+                    RefreshClipboard();
+                },
+                redo: () =>
+                {
+                    restoreSnapshot(after);
                     RefreshClipboard();
                 });
-            }
-            else
-            {
-                var restoreSize = resizeOriginalSize;
-                PushUndo(() =>
-                {
-                    visual.Width = restoreSize.Width;
-                    visual.Height = restoreSize.Height;
-                    RefreshClipboard();
-                });
-            }
 
             resizeDragStart = null;
             resizeHandle.ReleaseMouseCapture();

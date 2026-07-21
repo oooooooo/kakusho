@@ -48,6 +48,28 @@ public class ArrowGeometryTests
     }
 
     [Fact]
+    public void HeadLengthIsClampedSoItNeverConsumesTheWholeShaft()
+    {
+        // headLength (19.2) alone would exceed this 10px-long arrow's total length,
+        // pushing the shaft/head boundary past the start point entirely — which is
+        // what made a short arrow look like it shrank when its thickness increased.
+        var points = ArrowGeometry.Compute(0, 0, 10, 0, thickness: 8, headLength: 19.2, headWidth: 28.8);
+        double baseX = points[1].X;
+
+        Assert.InRange(baseX, 0, 10);
+    }
+
+    [Fact]
+    public void TipStillLandsExactlyOnEndpointWhenHeadLengthIsClamped()
+    {
+        var points = ArrowGeometry.Compute(0, 0, 10, 0, thickness: 8, headLength: 19.2, headWidth: 28.8);
+        var tip = points[ArrowGeometry.TipIndex];
+
+        Assert.Equal(10, tip.X, precision: 6);
+        Assert.Equal(0, tip.Y, precision: 6);
+    }
+
+    [Fact]
     public void DegenerateZeroLengthDragDoesNotThrow()
     {
         var points = ArrowGeometry.Compute(5, 5, 5, 5, thickness: 8, headLength: 19.2, headWidth: 28.8);
