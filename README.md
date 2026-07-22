@@ -135,7 +135,12 @@ Rectangle/Ellipse/Arrow/Freehand/Text/numbered stamps (Mosaic ignores it).
 The last swatch (`…`) opens a full color picker for any custom color. A
 second row of three stroke-thickness swatches (thin/medium/thick) sets the
 outline width used by Rectangle/Ellipse/Arrow/Freehand (an arrow's head
-scales with its thickness too).
+scales with its thickness too). A third row of three line-style swatches
+(実線/点線/破線 — solid/dotted/dashed) applies to Rectangle/Ellipse/Freehand;
+an arrow's shaft is a single filled shape rather than a stroked line, so it
+stays solid regardless of this setting. Like the color swatches, clicking any
+of these rows while annotations are selected restyles them immediately
+instead of only affecting new annotations.
 
 **Freehand smoothing**: the raw mouse-move points are smoothed into a curve
 of quadratic Bezier segments as you draw (each segment's control point is one

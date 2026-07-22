@@ -36,10 +36,24 @@ public partial class EditorWindow : Window
         Mosaic,
     }
 
-    private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color, double Thickness);
-    private sealed record EllipsePayload(Rect Rect, System.Drawing.Color Color, double Thickness);
+    /// <summary>
+    /// Named "StrokeStyle" (not "DashStyle") to avoid colliding with WPF's own
+    /// <see cref="System.Windows.Media.DashStyle"/> class. Arrows are excluded: their
+    /// shaft/head are a single filled <c>Path</c> geometry, not a stroked line, so
+    /// there's no <c>Stroke</c>/<c>StrokeDashArray</c> to apply this to without a
+    /// much larger rework of <c>ArrowGeometry</c>.
+    /// </summary>
+    private enum StrokeStyle
+    {
+        Solid,
+        Dotted,
+        Dashed,
+    }
+
+    private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color, double Thickness, StrokeStyle Style);
+    private sealed record EllipsePayload(Rect Rect, System.Drawing.Color Color, double Thickness, StrokeStyle Style);
     private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color, double Thickness);
-    private sealed record FreehandPayload(IReadOnlyList<Point> Points, System.Drawing.Color Color, double Thickness);
+    private sealed record FreehandPayload(IReadOnlyList<Point> Points, System.Drawing.Color Color, double Thickness, StrokeStyle Style);
     private sealed record TextPayload(string Text, Point Position, System.Drawing.Color Color);
     private sealed record StampPayload(int Number, Point Position, System.Drawing.Color Color);
     private sealed record MosaicPayload(Rect Rect);
@@ -81,6 +95,35 @@ public partial class EditorWindow : Window
 
     private static double ArrowHeadWidthFor(double thickness) => thickness * 3 * 1.2;
 
+    /// <summary>
+    /// WPF's StrokeDashArray units are multiples of the stroke's own thickness, so
+    /// these patterns scale automatically with whatever thickness is selected.
+    /// Dotted uses a round <c>StrokeDashCap</c> so short dashes render as circular
+    /// dots instead of little rectangles.
+    /// </summary>
+    private static void ApplyStrokeStyle(System.Windows.Shapes.Shape shape, StrokeStyle style)
+    {
+        switch (style)
+        {
+            case StrokeStyle.Dotted:
+                // A zero-length dash with a round cap renders as a circular dot —
+                // the standard WPF idiom for a dotted stroke.
+                shape.StrokeDashArray = new System.Windows.Media.DoubleCollection { 0, 2 };
+                shape.StrokeDashCap = System.Windows.Media.PenLineCap.Round;
+                break;
+
+            case StrokeStyle.Dashed:
+                shape.StrokeDashArray = new System.Windows.Media.DoubleCollection { 3, 2 };
+                shape.StrokeDashCap = System.Windows.Media.PenLineCap.Flat;
+                break;
+
+            default:
+                shape.StrokeDashArray = null;
+                shape.StrokeDashCap = System.Windows.Media.PenLineCap.Flat;
+                break;
+        }
+    }
+
     private static Point ToWpfPoint(GeometryPoint p) => new(p.X, p.Y);
 
     private static System.Windows.Media.PathSegment ToWpfSegment(FreehandGeometry.Segment segment) =>
@@ -95,9 +138,11 @@ public partial class EditorWindow : Window
     private ToggleButton[] _toolButtons = Array.Empty<ToggleButton>();
     private Button[] _colorSwatches = Array.Empty<Button>();
     private Button[] _thicknessButtons = Array.Empty<Button>();
+    private Button[] _lineStyleButtons = Array.Empty<Button>();
     private Tool _activeTool = Tool.Rectangle;
     private System.Drawing.Color _currentColor = System.Drawing.Color.FromArgb(255, 253, 6, 93);
     private double _currentThickness = DefaultThickness;
+    private StrokeStyle _currentStrokeStyle = StrokeStyle.Solid;
 
     private Point _dragStart;
     private bool _isDragging;
@@ -135,10 +180,12 @@ public partial class EditorWindow : Window
             ColorPink, ColorRed, ColorOrange, ColorYellow, ColorGreen, ColorBlue, ColorBlack, ColorWhite, ColorMoreButton,
         };
         _thicknessButtons = new[] { ThicknessThin, ThicknessMedium, ThicknessThick };
+        _lineStyleButtons = new[] { LineStyleSolid, LineStyleDotted, LineStyleDashed };
 
         RectangleToolButton.IsChecked = true;
         SelectSwatch(ColorPink);
         SelectThicknessButton(ThicknessMedium);
+        SelectLineStyleButton(LineStyleSolid);
         UpdatePreviewStyle();
 
         CapturedImage.Source = _baseImageSource;
@@ -551,17 +598,154 @@ public partial class EditorWindow : Window
         }
     }
 
+    private void OnLineStyleButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tagText } button || !Enum.TryParse<StrokeStyle>(tagText, out var style))
+        {
+            return;
+        }
+
+        _currentStrokeStyle = style;
+        SelectLineStyleButton(button);
+        UpdatePreviewStyle();
+        RestyleSelectedAnnotations(style);
+    }
+
+    private void SelectLineStyleButton(Button selected)
+    {
+        foreach (var button in _lineStyleButtons)
+        {
+            button.BorderThickness = new Thickness(1);
+            button.BorderBrush = System.Windows.Media.Brushes.Black;
+        }
+
+        selected.BorderThickness = new Thickness(3);
+        selected.BorderBrush = System.Windows.Media.Brushes.DeepSkyBlue;
+    }
+
+    /// <summary>
+    /// Mirrors <see cref="RecolorSelectedAnnotations"/>/<see cref="RethicknessSelectedAnnotations"/>.
+    /// Rectangle/Ellipse/Freehand have a line style to change; Arrow is a filled shape
+    /// (see <see cref="StrokeStyle"/>) and is left alone, same as Text/Mosaic/Stamp.
+    /// </summary>
+    private void RestyleSelectedAnnotations(StrokeStyle style)
+    {
+        if (_selectedAnnotations.Count == 0)
+        {
+            return;
+        }
+
+        var previousStyles = new Dictionary<FrameworkElement, StrokeStyle>();
+        foreach (var root in _selectedAnnotations)
+        {
+            if (_annotationPayloads.TryGetValue(root, out var payload) && TryGetLineStyle(payload, out var oldStyle))
+            {
+                previousStyles[root] = oldStyle;
+                ApplyLineStyle(root, style);
+            }
+        }
+
+        if (previousStyles.Count == 0)
+        {
+            return;
+        }
+
+        PushUndo(
+            undo: () =>
+            {
+                foreach (var (root, oldStyle) in previousStyles)
+                {
+                    ApplyLineStyle(root, oldStyle);
+                }
+
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                foreach (var root in previousStyles.Keys)
+                {
+                    ApplyLineStyle(root, style);
+                }
+
+                RefreshClipboard();
+            });
+
+        RefreshClipboard();
+    }
+
+    private void ApplyLineStyle(FrameworkElement root, StrokeStyle style)
+    {
+        if (root is not Grid grid || grid.Children.Count == 0 || !_annotationPayloads.TryGetValue(root, out var payload))
+        {
+            return;
+        }
+
+        var visual = grid.Children[0];
+
+        switch (payload)
+        {
+            case RectanglePayload r:
+                if (visual is System.Windows.Shapes.Rectangle rectVisual)
+                {
+                    ApplyStrokeStyle(rectVisual, style);
+                }
+
+                _annotationPayloads[root] = r with { Style = style };
+                break;
+
+            case EllipsePayload el:
+                if (visual is System.Windows.Shapes.Ellipse ellipseVisual)
+                {
+                    ApplyStrokeStyle(ellipseVisual, style);
+                }
+
+                _annotationPayloads[root] = el with { Style = style };
+                break;
+
+            case FreehandPayload f:
+                if (visual is Viewbox { Child: System.Windows.Shapes.Path freehandPath })
+                {
+                    ApplyStrokeStyle(freehandPath, style);
+                }
+
+                _annotationPayloads[root] = f with { Style = style };
+                break;
+        }
+    }
+
+    private static bool TryGetLineStyle(object payload, out StrokeStyle style)
+    {
+        switch (payload)
+        {
+            case RectanglePayload r:
+                style = r.Style;
+                return true;
+            case EllipsePayload el:
+                style = el.Style;
+                return true;
+            case FreehandPayload f:
+                style = f.Style;
+                return true;
+            default:
+                style = default;
+                return false;
+        }
+    }
+
     private void UpdatePreviewStyle()
     {
         var brush = ColorBrush(_currentColor);
         PreviewRect.Stroke = brush;
         PreviewRect.StrokeThickness = _currentThickness;
+        ApplyStrokeStyle(PreviewRect, _currentStrokeStyle);
         PreviewEllipse.Stroke = brush;
         PreviewEllipse.StrokeThickness = _currentThickness;
+        ApplyStrokeStyle(PreviewEllipse, _currentStrokeStyle);
         PreviewLine.Stroke = brush;
         PreviewLine.StrokeThickness = _currentThickness;
         PreviewFreehand.Stroke = brush;
         PreviewFreehand.StrokeThickness = _currentThickness;
+        ApplyStrokeStyle(PreviewFreehand, _currentStrokeStyle);
     }
 
     private static System.Windows.Media.SolidColorBrush ColorBrush(System.Drawing.Color color) =>
@@ -798,8 +982,8 @@ public partial class EditorWindow : Window
         {
             FrameworkElement? pasted = payload switch
             {
-                RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color, r.Thickness),
-                EllipsePayload el => AddEllipseAnnotation(Offset(el.Rect, offset), el.Color, el.Thickness),
+                RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color, r.Thickness, r.Style),
+                EllipsePayload el => AddEllipseAnnotation(Offset(el.Rect, offset), el.Color, el.Thickness, el.Style),
                 ArrowPayload a => AddArrowAnnotation(
                     new Point(a.Start.X + offset, a.Start.Y + offset),
                     new Point(a.End.X + offset, a.End.Y + offset),
@@ -808,7 +992,8 @@ public partial class EditorWindow : Window
                 FreehandPayload f => AddFreehandAnnotation(
                     f.Points.Select(p => new Point(p.X + offset, p.Y + offset)).ToList(),
                     f.Color,
-                    f.Thickness),
+                    f.Thickness,
+                    f.Style),
                 TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + offset, t.Position.Y + offset), t.Color),
                 StampPayload s => AddStampAnnotation(s.Number, new Point(s.Position.X + offset, s.Position.Y + offset), s.Color),
                 MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, offset)),
@@ -1033,7 +1218,7 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddFreehandAnnotation(simplified.Select(ToWpfPoint).ToList(), _currentColor, _currentThickness);
+            AddFreehandAnnotation(simplified.Select(ToWpfPoint).ToList(), _currentColor, _currentThickness, _currentStrokeStyle);
         }
         else if (_activeTool == Tool.Ellipse)
         {
@@ -1043,7 +1228,7 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddEllipseAnnotation(rect, _currentColor, _currentThickness);
+            AddEllipseAnnotation(rect, _currentColor, _currentThickness, _currentStrokeStyle);
         }
         else
         {
@@ -1053,7 +1238,7 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddRectangleAnnotation(rect, _currentColor, _currentThickness);
+            AddRectangleAnnotation(rect, _currentColor, _currentThickness, _currentStrokeStyle);
         }
 
         RefreshClipboard();
@@ -1165,7 +1350,7 @@ public partial class EditorWindow : Window
         PreviewCanvas.Children.Remove(textBox);
     }
 
-    private FrameworkElement AddRectangleAnnotation(Rect rect, System.Drawing.Color color, double thickness)
+    private FrameworkElement AddRectangleAnnotation(Rect rect, System.Drawing.Color color, double thickness, StrokeStyle style)
     {
         var visual = new System.Windows.Shapes.Rectangle
         {
@@ -1173,12 +1358,13 @@ public partial class EditorWindow : Window
             StrokeThickness = thickness,
             Fill = System.Windows.Media.Brushes.Transparent,
         };
+        ApplyStrokeStyle(visual, style);
         var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
-        _annotationPayloads[root] = new RectanglePayload(rect, color, thickness);
+        _annotationPayloads[root] = new RectanglePayload(rect, color, thickness, style);
         return root;
     }
 
-    private FrameworkElement AddEllipseAnnotation(Rect rect, System.Drawing.Color color, double thickness)
+    private FrameworkElement AddEllipseAnnotation(Rect rect, System.Drawing.Color color, double thickness, StrokeStyle style)
     {
         var visual = new System.Windows.Shapes.Ellipse
         {
@@ -1186,8 +1372,9 @@ public partial class EditorWindow : Window
             StrokeThickness = thickness,
             Fill = System.Windows.Media.Brushes.Transparent,
         };
+        ApplyStrokeStyle(visual, style);
         var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
-        _annotationPayloads[root] = new EllipsePayload(rect, color, thickness);
+        _annotationPayloads[root] = new EllipsePayload(rect, color, thickness, style);
         return root;
     }
 
@@ -1291,7 +1478,7 @@ public partial class EditorWindow : Window
     /// scales the whole traced shape, and no custom resize/thickness closures are
     /// needed at all.
     /// </summary>
-    private FrameworkElement AddFreehandAnnotation(IReadOnlyList<Point> points, System.Drawing.Color color, double thickness)
+    private FrameworkElement AddFreehandAnnotation(IReadOnlyList<Point> points, System.Drawing.Color color, double thickness, StrokeStyle style)
     {
         var geometryPoints = points.Select(p => new GeometryPoint(p.X, p.Y)).ToArray();
         var (minX, minY, maxX, maxY) = FreehandGeometry.BoundingBox(geometryPoints);
@@ -1311,10 +1498,11 @@ public partial class EditorWindow : Window
             Stretch = System.Windows.Media.Stretch.None,
             Data = BuildFreehandGeometry(localPoints),
         };
+        ApplyStrokeStyle(path, style);
 
         var viewbox = new Viewbox { Child = path, Stretch = System.Windows.Media.Stretch.Fill };
         var root = AddAnnotation(viewbox, width, height, origin);
-        _annotationPayloads[root] = new FreehandPayload(points, color, thickness);
+        _annotationPayloads[root] = new FreehandPayload(points, color, thickness, style);
         return root;
     }
 

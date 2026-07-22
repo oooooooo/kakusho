@@ -271,38 +271,43 @@ edges) rather than comparing against one fixed color.
   marquee, also supports Shift+click to toggle items in/out of a
   multi-selection), Rectangle, Ellipse, Arrow, Freehand, Text, numbered Stamp,
   Mosaic. Every annotation is a live, movable/resizable WPF overlay (never
-  baked into the captured
-  `Bitmap`) with its own payload record for cut/copy/paste; the final image
-  is only produced by rendering the whole visual tree via
-  `RenderTargetBitmap` at save/copy time. Rectangle/Ellipse/Arrow/Freehand
-  share a selectable stroke thickness (`_currentThickness`, three swatch
-  presets) alongside the existing color swatch row — same "restyle the
-  current selection immediately" pattern as color, via
+  baked into the captured `Bitmap`) with its own payload record for
+  cut/copy/paste; the final image is only produced by rendering the whole
+  visual tree via `RenderTargetBitmap` at save/copy time. Rectangle/Ellipse/
+  Arrow/Freehand share a selectable stroke thickness (`_currentThickness`,
+  three swatch presets) alongside the existing color swatch row — same
+  "restyle the current selection immediately" pattern as color, via
   `RethicknessSelectedAnnotations`/`ApplyThickness` mirroring
-  `RecolorSelectedAnnotations`/`RecolorAnnotation`. **Freehand** is built on
-  `FreehandGeometry.cs` (a WPF-free pure-math class mirroring
-  `ArrowGeometry.cs`'s pattern for the same UI-thread-free-unit-testing
-  reason): raw MouseMove points are thinned via `Simplify` (drops points
-  closer than `FreehandSimplifyDistance` to the last kept point) then turned
-  into a sequence of quadratic Bezier segments via `Smooth` — each segment's
-  control point is an actual traced point and its start/end are midpoints of
-  adjacent traced points, so by the convex-hull property of quadratic Beziers
-  the curve can never travel outside the triangle formed by 3 consecutive raw
-  points (verified directly in `FreehandGeometryTests.cs` via barycentric
-  point-in-triangle checks, not just asserted by inspection). Unlike Arrow, a
-  freehand stroke's `Path.Data` never depends on thickness (it's baked once
-  from the traced points), so it follows the Text/Stamp `Viewbox{Stretch=Fill}`
-  pattern instead of Arrow's rebuild-on-every-change pattern —
-  recolor/rethickness/restyle are plain property sets, and resizing just
-  proportionally scales the whole traced shape with no custom
-  `onResizeDrag`/snapshot overrides needed. Numbered-stamp labels use an
-  explicit `FontFamily("Segoe UI Semibold")` rather than a bare `Bold` weight
-  on the default font, which read as too playful/rounded for a business
-  screenshot annotation. A numbered stamp's number is derived from
-  `1 + max(existing stamp numbers on canvas)` at placement time rather than a
-  separate mutable counter — that makes numbering self-correcting across
-  undo/redo/delete for free, with no extra state to keep in sync with the
-  undo stack. Undo/redo is a pair of
+  `RecolorSelectedAnnotations`/`RecolorAnnotation`. A third swatch row selects
+  `StrokeStyle` (Solid/Dotted/Dashed, via `RestyleSelectedAnnotations`/
+  `ApplyLineStyle`/`ApplyStrokeStyle`) applying to Rectangle/Ellipse/Freehand
+  — Arrow's shaft/head render as one filled `Path` geometry rather than a
+  stroked shape, so `StrokeDashArray` has nothing to attach to without a much
+  bigger rework of `ArrowGeometry`; Arrow is left solid-only, the same way
+  Mosaic opts out of color. **Freehand** is built on `FreehandGeometry.cs` (a
+  WPF-free pure-math class mirroring `ArrowGeometry.cs`'s pattern for the
+  same UI-thread-free-unit-testing reason): raw MouseMove points are thinned
+  via `Simplify` (drops points closer than `FreehandSimplifyDistance` to the
+  last kept point) then turned into a sequence of quadratic Bezier segments
+  via `Smooth` — each segment's control point is an actual traced point and
+  its start/end are midpoints of adjacent traced points, so by the convex-hull
+  property of quadratic Beziers the curve can never travel outside the
+  triangle formed by 3 consecutive raw points (verified directly in
+  `FreehandGeometryTests.cs` via barycentric point-in-triangle checks, not
+  just asserted by inspection). Unlike Arrow, a freehand stroke's `Path.Data`
+  never depends on thickness (it's baked once from the traced points), so it
+  follows the Text/Stamp `Viewbox{Stretch=Fill}` pattern instead of Arrow's
+  rebuild-on-every-change pattern — recolor/rethickness/restyle are plain
+  property sets, and resizing just proportionally scales the whole traced
+  shape with no custom `onResizeDrag`/snapshot overrides needed. Numbered-stamp
+  labels use
+  an explicit `FontFamily("Segoe UI Semibold")` rather than a bare `Bold`
+  weight on the default font, which read as too playful/rounded for a
+  business screenshot annotation. A numbered stamp's number is derived from
+  `1 + max(existing stamp numbers on
+  canvas)` at placement time rather than a separate mutable counter — that
+  makes numbering self-correcting across undo/redo/delete for free, with no
+  extra state to keep in sync with the undo stack. Undo/redo is a pair of
   `Stack<(Action Undo, Action Redo)>` — every add/delete/move/resize/recolor
   pushes both a reversal closure and a matching reapply closure onto the undo
   stack (any new action clears the redo stack); `Undo()`/`Redo()` pop from one
