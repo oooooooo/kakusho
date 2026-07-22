@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -31,6 +32,7 @@ public partial class EditorWindow : Window
         Arrow,
         Freehand,
         Text,
+        Stamp,
         Mosaic,
     }
 
@@ -39,6 +41,7 @@ public partial class EditorWindow : Window
     private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color);
     private sealed record FreehandPayload(IReadOnlyList<Point> Points, System.Drawing.Color Color);
     private sealed record TextPayload(string Text, Point Position, System.Drawing.Color Color);
+    private sealed record StampPayload(int Number, Point Position, System.Drawing.Color Color);
     private sealed record MosaicPayload(Rect Rect);
 
     private const int AnnotationThickness = 8;
@@ -47,6 +50,8 @@ public partial class EditorWindow : Window
     private const double ArrowHeadWidth = ArrowThickness * 3 * 1.2;
     private const int MosaicBlockSize = 12;
     private const double TextFontSize = 48;
+    private const double StampDiameter = 40;
+    private const double StampFontSize = 20;
     private const double ResizeHandleSize = 14;
     private const double PasteOffset = 24;
 
@@ -70,6 +75,10 @@ public partial class EditorWindow : Window
             false);
         return new System.Windows.Media.PathGeometry(new[] { figure });
     }
+
+    // Segoe UI Semibold reads as a plain, professional weight rather than the
+    // rounder/bolder "badge" look of a bare Bold FontWeight on the default family.
+    private static readonly System.Windows.Media.FontFamily StampFontFamily = new("Segoe UI Semibold");
 
     private static Point ToWpfPoint(GeometryPoint p) => new(p.X, p.Y);
 
@@ -112,7 +121,11 @@ public partial class EditorWindow : Window
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
         MaxHeight = SystemParameters.WorkArea.Height * 0.95;
 
-        _toolButtons = new[] { SelectToolButton, RectangleToolButton, EllipseToolButton, ArrowToolButton, FreehandToolButton, TextToolButton, MosaicToolButton };
+        _toolButtons = new[]
+        {
+            SelectToolButton, RectangleToolButton, EllipseToolButton, ArrowToolButton, FreehandToolButton,
+            TextToolButton, StampToolButton, MosaicToolButton,
+        };
         _colorSwatches = new[]
         {
             ColorPink, ColorRed, ColorOrange, ColorYellow, ColorGreen, ColorBlue, ColorBlack, ColorWhite, ColorMoreButton,
@@ -185,6 +198,10 @@ public partial class EditorWindow : Window
         else if (ReferenceEquals(sender, TextToolButton))
         {
             _activeTool = Tool.Text;
+        }
+        else if (ReferenceEquals(sender, StampToolButton))
+        {
+            _activeTool = Tool.Stamp;
         }
         else if (ReferenceEquals(sender, MosaicToolButton))
         {
@@ -323,6 +340,15 @@ public partial class EditorWindow : Window
 
                 _annotationPayloads[root] = t with { Color = color };
                 break;
+
+            case StampPayload s:
+                if (visual is Viewbox { Child: Grid { Children: [System.Windows.Shapes.Ellipse stampEllipse, ..] } })
+                {
+                    stampEllipse.Fill = brush;
+                }
+
+                _annotationPayloads[root] = s with { Color = color };
+                break;
         }
     }
 
@@ -344,6 +370,9 @@ public partial class EditorWindow : Window
                 return true;
             case TextPayload t:
                 color = t.Color;
+                return true;
+            case StampPayload s:
+                color = s.Color;
                 return true;
             default:
                 color = default;
@@ -620,6 +649,7 @@ public partial class EditorWindow : Window
                     f.Points.Select(p => new Point(p.X + offset, p.Y + offset)).ToList(),
                     f.Color),
                 TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + offset, t.Position.Y + offset), t.Color),
+                StampPayload s => AddStampAnnotation(s.Number, new Point(s.Position.X + offset, s.Position.Y + offset), s.Color),
                 MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, offset)),
                 _ => null,
             };
@@ -681,6 +711,12 @@ public partial class EditorWindow : Window
         if (_activeTool == Tool.Text)
         {
             BeginTextInput(position);
+            return;
+        }
+
+        if (_activeTool == Tool.Stamp)
+        {
+            PlaceStamp(position);
             return;
         }
 
@@ -859,6 +895,25 @@ public partial class EditorWindow : Window
             AddRectangleAnnotation(rect, _currentColor);
         }
 
+        RefreshClipboard();
+    }
+
+    /// <summary>
+    /// The next stamp's number is derived from the highest number currently on the
+    /// canvas, not a separate counter — this makes numbering self-correcting across
+    /// undo/redo/delete without any extra state to keep in sync with the undo stack.
+    /// </summary>
+    private void PlaceStamp(Point position)
+    {
+        int nextNumber = 1 + PreviewCanvas.Children
+            .OfType<FrameworkElement>()
+            .Select(root => _annotationPayloads.TryGetValue(root, out var payload) ? payload : null)
+            .OfType<StampPayload>()
+            .Select(s => s.Number)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        AddStampAnnotation(nextNumber, position, _currentColor);
         RefreshClipboard();
     }
 
@@ -1078,6 +1133,35 @@ public partial class EditorWindow : Window
         var viewbox = new Viewbox { Child = path, Stretch = System.Windows.Media.Stretch.Fill };
         var root = AddAnnotation(viewbox, width, height, origin);
         _annotationPayloads[root] = new FreehandPayload(points, color);
+        return root;
+    }
+
+    /// <summary>
+    /// <paramref name="position"/> is the click point the stamp is centered on (unlike
+    /// Text/Rectangle/etc., which treat their position as a top-left corner) — wrapped
+    /// in a Viewbox like Text so the number label scales along with a resize.
+    /// </summary>
+    private FrameworkElement AddStampAnnotation(int number, Point position, System.Drawing.Color color)
+    {
+        var circle = new System.Windows.Shapes.Ellipse { Fill = ColorBrush(color) };
+        var label = new TextBlock
+        {
+            Text = number.ToString(CultureInfo.InvariantCulture),
+            FontFamily = StampFontFamily,
+            FontWeight = FontWeights.Normal,
+            FontSize = StampFontSize,
+            Foreground = System.Windows.Media.Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var content = new Grid();
+        content.Children.Add(circle);
+        content.Children.Add(label);
+
+        var viewbox = new Viewbox { Child = content, Stretch = System.Windows.Media.Stretch.Fill };
+        var topLeft = new Point(position.X - (StampDiameter / 2), position.Y - (StampDiameter / 2));
+        var root = AddAnnotation(viewbox, StampDiameter, StampDiameter, topLeft);
+        _annotationPayloads[root] = new StampPayload(number, position, color);
         return root;
     }
 

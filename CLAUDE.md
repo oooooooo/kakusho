@@ -269,8 +269,9 @@ edges) rather than comparing against one fixed color.
   exists instead of keeping the big overlay up.
 - **`EditorWindow`** — the annotation editor. Tools: Select (rubber-band
   marquee, also supports Shift+click to toggle items in/out of a
-  multi-selection), Rectangle, Ellipse, Arrow, Freehand, Text, Mosaic. Every annotation is a
-  live, movable/resizable WPF overlay (never baked into the captured
+  multi-selection), Rectangle, Ellipse, Arrow, Freehand, Text, numbered Stamp,
+  Mosaic. Every annotation is a live, movable/resizable WPF overlay (never
+  baked into the captured
   `Bitmap`) with its own payload record for cut/copy/paste; the final image
   is only produced by rendering the whole visual tree via
   `RenderTargetBitmap` at save/copy time. **Freehand** is built on
@@ -289,7 +290,14 @@ edges) rather than comparing against one fixed color.
   pattern instead of Arrow's rebuild-on-every-change pattern —
   recolor/rethickness/restyle are plain property sets, and resizing just
   proportionally scales the whole traced shape with no custom
-  `onResizeDrag`/snapshot overrides needed. Undo/redo is a pair of
+  `onResizeDrag`/snapshot overrides needed. Numbered-stamp labels use an
+  explicit `FontFamily("Segoe UI Semibold")` rather than a bare `Bold` weight
+  on the default font, which read as too playful/rounded for a business
+  screenshot annotation. A numbered stamp's number is derived from
+  `1 + max(existing stamp numbers on canvas)` at placement time rather than a
+  separate mutable counter — that makes numbering self-correcting across
+  undo/redo/delete for free, with no extra state to keep in sync with the
+  undo stack. Undo/redo is a pair of
   `Stack<(Action Undo, Action Redo)>` — every add/delete/move/resize/recolor
   pushes both a reversal closure and a matching reapply closure onto the undo
   stack (any new action clears the redo stack); `Undo()`/`Redo()` pop from one

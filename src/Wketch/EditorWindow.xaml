@@ -35,6 +35,15 @@
                         <TextBlock Text="Aあ" FontWeight="Bold"/>
                     </Viewbox>
                 </ToggleButton>
+                <ToggleButton Name="StampToolButton" Click="OnToolButtonClick" ToolTip="番号スタンプ">
+                    <Viewbox Width="36" Height="36" Stretch="Uniform">
+                        <Grid>
+                            <Ellipse Width="30" Height="30" Fill="Black"/>
+                            <TextBlock Text="1" FontFamily="Segoe UI Semibold" FontSize="16" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Viewbox>
+                </ToggleButton>
                 <ToggleButton Name="MosaicToolButton" Click="OnToolButtonClick" ToolTip="モザイク">
                     <Path Width="36" Height="36" Stretch="Uniform" Fill="Black"
                           Data="M0,0 L4.5,0 L4.5,4.5 L0,4.5 Z
