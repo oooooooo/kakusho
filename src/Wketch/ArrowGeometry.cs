@@ -11,6 +11,17 @@ public readonly record struct GeometryPoint(double X, double Y);
 /// </summary>
 public static class ArrowGeometry
 {
+    /// <summary>
+    /// A thicker arrow requests a proportionally longer/wider head; uncapped, that
+    /// head can exceed a short arrow's own start-to-end distance, consuming the
+    /// entire shaft (or overshooting past <c>start</c>) and making the arrow read as
+    /// having visibly shrunk even though <c>start</c>/<c>end</c> never moved. Capping
+    /// the head at a fraction of the actual length keeps a visible shaft at any
+    /// thickness; the tip still always lands exactly on <c>end</c>, since that's an
+    /// input, not something derived from the head size.
+    /// </summary>
+    private const double MaxHeadLengthFraction = 0.6;
+
     public static GeometryPoint[] Compute(
         double startX, double startY, double endX, double endY,
         double thickness, double headLength, double headWidth)
@@ -25,17 +36,22 @@ public static class ArrowGeometry
             length = 1;
         }
 
+        double maxHeadLength = length * MaxHeadLengthFraction;
+        double headScale = headLength > maxHeadLength ? maxHeadLength / headLength : 1;
+        double clampedHeadLength = headLength * headScale;
+        double clampedHeadWidth = headWidth * headScale;
+
         double ux = dx / length;
         double uy = dy / length;
         double nx = -uy;
         double ny = ux;
 
-        double baseX = endX - (ux * headLength);
-        double baseY = endY - (uy * headLength);
+        double baseX = endX - (ux * clampedHeadLength);
+        double baseY = endY - (uy * clampedHeadLength);
         double halfX = nx * (thickness / 2);
         double halfY = ny * (thickness / 2);
-        double headHalfX = nx * (headWidth / 2);
-        double headHalfY = ny * (headWidth / 2);
+        double headHalfX = nx * (clampedHeadWidth / 2);
+        double headHalfY = ny * (clampedHeadWidth / 2);
 
         return new[]
         {
