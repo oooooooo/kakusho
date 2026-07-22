@@ -159,7 +159,21 @@ next one placed reuse its number.
 | Cut / copy / paste the selected annotation(s) | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` (repeated `Ctrl+V` cascades further out each time) |
 | Undo the last add/move/resize/recolor/delete | `Ctrl+Z` |
 | Redo | `Ctrl+Y` or `Ctrl+Shift+Z` |
-| Save to a PNG file | `Ctrl+S` / `Ctrl+E`, or the save icon |
+| Overwrite-save (re-save to the same auto-save PNG) | `Ctrl+S`, or the save icon |
+| Save as... (prompts for a filename/location) | `Ctrl+E` |
+
+A menu bar above the toolbar mirrors all of this plus a couple of things with
+no shortcut:
+
+- **ファイル (File)**: 上書き保存/名前を付けて保存 (the `Ctrl+S`/`Ctrl+E` actions
+  above), 読み込み (open an existing image file into a new Editor window, same
+  auto-save folder as the current one), 終了 (close this Editor window — the
+  app itself stays running in the tray).
+- **編集 (Edit)**: Undo/Redo/Cut/Copy/Paste/Delete. Items that would currently
+  be a no-op (e.g. Undo with an empty history, Cut with nothing selected) are
+  greyed out.
+- **設定 (Settings)**: opens the same "Settings..." window as the tray menu,
+  for hotkeys and the auto-save folder.
 
 Resizing an arrow lengthens/shortens it without changing its shaft or
 arrowhead thickness.

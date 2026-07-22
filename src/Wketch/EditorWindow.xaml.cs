@@ -70,23 +70,6 @@ public partial class EditorWindow : Window
     // Tuned by feel: small enough to preserve detail, large enough to smooth jitter.
     private const double FreehandSimplifyDistance = 3;
 
-    /// <summary>
-    /// Converts <see cref="FreehandGeometry.Smooth"/>'s pure-math segment list into an
-    /// actual WPF <see cref="System.Windows.Media.PathGeometry"/>. This WPF-facing
-    /// conversion step is deliberately kept separate from (and thin over) the pure
-    /// geometry math, mirroring how <c>AddArrowAnnotation</c>'s <c>Rebuild()</c>
-    /// converts <see cref="ArrowGeometry.Compute"/>'s output into real Path data.
-    /// </summary>
-    private static System.Windows.Media.PathGeometry BuildFreehandGeometry(GeometryPoint[] points)
-    {
-        var segments = FreehandGeometry.Smooth(points);
-        var figure = new System.Windows.Media.PathFigure(
-            ToWpfPoint(points[0]),
-            segments.Select(ToWpfSegment),
-            false);
-        return new System.Windows.Media.PathGeometry(new[] { figure });
-    }
-
     // Segoe UI Semibold reads as a plain, professional weight rather than the
     // rounder/bolder "badge" look of a bare Bold FontWeight on the default family.
     private static readonly System.Windows.Media.FontFamily StampFontFamily = new("Segoe UI Semibold");
@@ -124,6 +107,23 @@ public partial class EditorWindow : Window
         }
     }
 
+    /// <summary>
+    /// Converts <see cref="FreehandGeometry.Smooth"/>'s pure-math segment list into an
+    /// actual WPF <see cref="System.Windows.Media.PathGeometry"/>. This WPF-facing
+    /// conversion step is deliberately kept separate from (and thin over) the pure
+    /// geometry math, mirroring how <c>AddArrowAnnotation</c>'s <c>Rebuild()</c>
+    /// converts <see cref="ArrowGeometry.Compute"/>'s output into real Path data.
+    /// </summary>
+    private static System.Windows.Media.PathGeometry BuildFreehandGeometry(GeometryPoint[] points)
+    {
+        var segments = FreehandGeometry.Smooth(points);
+        var figure = new System.Windows.Media.PathFigure(
+            ToWpfPoint(points[0]),
+            segments.Select(ToWpfSegment),
+            false);
+        return new System.Windows.Media.PathGeometry(new[] { figure });
+    }
+
     private static Point ToWpfPoint(GeometryPoint p) => new(p.X, p.Y);
 
     private static System.Windows.Media.PathSegment ToWpfSegment(FreehandGeometry.Segment segment) =>
@@ -133,6 +133,7 @@ public partial class EditorWindow : Window
 
     private readonly System.Drawing.Bitmap _bitmap;
     private readonly string _fileNamePrefix;
+    private readonly string _saveFolder;
     private readonly string _autoSaveFilePath;
     private readonly BitmapSource _baseImageSource;
     private ToggleButton[] _toolButtons = Array.Empty<ToggleButton>();
@@ -164,6 +165,7 @@ public partial class EditorWindow : Window
         InitializeComponent();
         _bitmap = bitmap;
         _fileNamePrefix = fileNamePrefix;
+        _saveFolder = saveFolder;
         _autoSaveFilePath = Path.Combine(saveFolder, $"{fileNamePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.png");
         _baseImageSource = ImageUtils.ToBitmapSource(_bitmap);
 
@@ -751,7 +753,9 @@ public partial class EditorWindow : Window
     private static System.Windows.Media.SolidColorBrush ColorBrush(System.Drawing.Color color) =>
         new(System.Windows.Media.Color.FromArgb(color.A, color.R, color.G, color.B));
 
-    private void OnSaveClick(object sender, RoutedEventArgs e) => SaveToFile();
+    private void OnSaveClick(object sender, RoutedEventArgs e) => OverwriteSave();
+
+    private void OnSaveAsClick(object sender, RoutedEventArgs e) => SaveToFile();
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
@@ -759,7 +763,12 @@ public partial class EditorWindow : Window
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
         bool textBoxActive = _activeTextBox is not null;
 
-        if (ctrl && (e.Key == Key.S || e.Key == Key.E))
+        if (ctrl && e.Key == Key.S)
+        {
+            OverwriteSave();
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.E)
         {
             SaveToFile();
             e.Handled = true;
@@ -1011,6 +1020,15 @@ public partial class EditorWindow : Window
 
     private static Rect Offset(Rect rect, double delta) => new(rect.X + delta, rect.Y + delta, rect.Width, rect.Height);
 
+    /// <summary>
+    /// Silently (re)writes the composite to <see cref="_autoSaveFilePath"/> — the same
+    /// path <see cref="RefreshClipboard"/> already keeps in sync after every edit, so
+    /// this mostly just gives Ctrl+S/the toolbar save icon a definite, user-triggered
+    /// "yes, it's saved" moment rather than relying entirely on the implicit auto-save.
+    /// </summary>
+    private void OverwriteSave() => File.WriteAllBytes(_autoSaveFilePath, ImageUtils.EncodeAsPng(RenderComposite()));
+
+    /// <summary>"Save As": always prompts for a destination, unlike <see cref="OverwriteSave"/>.</summary>
     private void SaveToFile()
     {
         var dialog = new SaveFileDialog
@@ -1023,6 +1041,68 @@ public partial class EditorWindow : Window
         {
             File.WriteAllBytes(dialog.FileName, ImageUtils.EncodeAsPng(RenderComposite()));
         }
+    }
+
+    private void OnLoadClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Filter = "画像ファイル (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp",
+        };
+
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        // Loading via a path can leave the file locked by GDI+ for the bitmap's
+        // lifetime; reading through a stream and cloning detaches it immediately.
+        using var stream = new FileStream(dialog.FileName, FileMode.Open, FileAccess.Read);
+        using var loaded = new System.Drawing.Bitmap(stream);
+        var bitmap = new System.Drawing.Bitmap(loaded);
+
+        var editor = new EditorWindow(bitmap, Path.GetFileNameWithoutExtension(dialog.FileName), _saveFolder);
+        editor.Show();
+    }
+
+    private void OnFileExitClick(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>
+    /// Greys out Edit-menu items that would currently no-op, mirroring what the
+    /// equivalent keyboard shortcuts already guard against (see <see cref="OnPreviewKeyDown"/>).
+    /// </summary>
+    private void OnEditMenuOpened(object sender, RoutedEventArgs e)
+    {
+        bool hasSelection = _selectedAnnotations.Count > 0;
+        UndoMenuItem.IsEnabled = _undoStack.Count > 0;
+        RedoMenuItem.IsEnabled = _redoStack.Count > 0;
+        CutMenuItem.IsEnabled = hasSelection;
+        CopyMenuItem.IsEnabled = hasSelection;
+        PasteMenuItem.IsEnabled = _annotationClipboard is { Count: > 0 };
+        DeleteMenuItem.IsEnabled = hasSelection;
+    }
+
+    private void OnUndoMenuClick(object sender, RoutedEventArgs e) => Undo();
+
+    private void OnRedoMenuClick(object sender, RoutedEventArgs e) => Redo();
+
+    private void OnCutMenuClick(object sender, RoutedEventArgs e) => CutSelectedAnnotations();
+
+    private void OnCopyMenuClick(object sender, RoutedEventArgs e) => CopySelectedAnnotations();
+
+    private void OnPasteMenuClick(object sender, RoutedEventArgs e) => PasteAnnotations();
+
+    private void OnDeleteMenuClick(object sender, RoutedEventArgs e) => DeleteSelectedAnnotations();
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e)
+    {
+        if (System.Windows.Application.Current is not App app || app.HotkeyCoordinator is not { } coordinator)
+        {
+            return;
+        }
+
+        var window = new SettingsWindow(coordinator);
+        window.Show();
     }
 
     private void OnCanvasMouseDown(object sender, MouseButtonEventArgs e)
@@ -1506,35 +1586,6 @@ public partial class EditorWindow : Window
         return root;
     }
 
-    /// <summary>
-    /// <paramref name="position"/> is the click point the stamp is centered on (unlike
-    /// Text/Rectangle/etc., which treat their position as a top-left corner) — wrapped
-    /// in a Viewbox like Text so the number label scales along with a resize.
-    /// </summary>
-    private FrameworkElement AddStampAnnotation(int number, Point position, System.Drawing.Color color)
-    {
-        var circle = new System.Windows.Shapes.Ellipse { Fill = ColorBrush(color) };
-        var label = new TextBlock
-        {
-            Text = number.ToString(CultureInfo.InvariantCulture),
-            FontFamily = StampFontFamily,
-            FontWeight = FontWeights.Normal,
-            FontSize = StampFontSize,
-            Foreground = System.Windows.Media.Brushes.White,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var content = new Grid();
-        content.Children.Add(circle);
-        content.Children.Add(label);
-
-        var viewbox = new Viewbox { Child = content, Stretch = System.Windows.Media.Stretch.Fill };
-        var topLeft = new Point(position.X - (StampDiameter / 2), position.Y - (StampDiameter / 2));
-        var root = AddAnnotation(viewbox, StampDiameter, StampDiameter, topLeft);
-        _annotationPayloads[root] = new StampPayload(number, position, color);
-        return root;
-    }
-
     private FrameworkElement? AddMosaicAnnotation(Rect rect)
     {
         var bounds = new System.Drawing.Rectangle(0, 0, _bitmap.Width, _bitmap.Height);
@@ -1572,6 +1623,35 @@ public partial class EditorWindow : Window
         var viewbox = new Viewbox { Child = textBlock, Stretch = System.Windows.Media.Stretch.Fill };
         var root = AddAnnotation(viewbox, Math.Max(naturalSize.Width, 1), Math.Max(naturalSize.Height, 1), position);
         _annotationPayloads[root] = new TextPayload(text, position, color);
+        return root;
+    }
+
+    /// <summary>
+    /// <paramref name="position"/> is the click point the stamp is centered on (unlike
+    /// Text/Rectangle/etc., which treat their position as a top-left corner) — wrapped
+    /// in a Viewbox like Text so the number label scales along with a resize.
+    /// </summary>
+    private FrameworkElement AddStampAnnotation(int number, Point position, System.Drawing.Color color)
+    {
+        var circle = new System.Windows.Shapes.Ellipse { Fill = ColorBrush(color) };
+        var label = new TextBlock
+        {
+            Text = number.ToString(CultureInfo.InvariantCulture),
+            FontFamily = StampFontFamily,
+            FontWeight = FontWeights.Normal,
+            FontSize = StampFontSize,
+            Foreground = System.Windows.Media.Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var content = new Grid();
+        content.Children.Add(circle);
+        content.Children.Add(label);
+
+        var viewbox = new Viewbox { Child = content, Stretch = System.Windows.Media.Stretch.Fill };
+        var topLeft = new Point(position.X - (StampDiameter / 2), position.Y - (StampDiameter / 2));
+        var root = AddAnnotation(viewbox, StampDiameter, StampDiameter, topLeft);
+        _annotationPayloads[root] = new StampPayload(number, position, color);
         return root;
     }
 

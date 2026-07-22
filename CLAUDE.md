@@ -324,6 +324,18 @@ edges) rather than comparing against one fixed color.
   `RefreshClipboard()` call re-encodes the current composite to that same
   path, so the on-disk file always reflects the latest edit without ever
   needing an explicit save action, and without littering a new file per edit.
+  `Ctrl+S`/the toolbar save icon (`OverwriteSave`) re-writes that same path on
+  demand — mostly redundant with the auto-save, but gives the user an
+  explicit "saved" moment — while `Ctrl+E` (`SaveToFile`) is "Save As": it
+  always prompts for a destination. A `Menu` above the toolbar (File/Edit/
+  Settings) exposes these plus 読み込み (open an existing image file into a
+  new `EditorWindow`, reusing `_saveFolder`), 終了 (`Close()` — just this
+  window, not the tray-resident app), and 設定 (opens the same `SettingsWindow`
+  the tray menu does, via `((App)Application.Current).HotkeyCoordinator`).
+  The Edit menu's items grey themselves out on `SubmenuOpened`
+  (`OnEditMenuOpened`) by checking the same state their keyboard shortcuts
+  already no-op on (empty undo/redo stack, empty selection, empty clipboard),
+  rather than duplicating that logic as separate guards.
 - **`ImageUtils`** — `Bitmap` → `BitmapSource` (stamped at 96 DPI so 1 DIP ==
   1 pixel regardless of system scaling), PNG encoding, and clipboard-setting
   (sets the `"PNG"` format for apps that look for it, standard `CF_DIB`/

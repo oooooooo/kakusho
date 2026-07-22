@@ -7,6 +7,24 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="CanResizeWithGrip">
     <DockPanel>
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="ファイル(_F)">
+                <MenuItem Header="上書き保存(_S)" InputGestureText="Ctrl+S" Click="OnSaveClick"/>
+                <MenuItem Header="名前を付けて保存...(_A)" InputGestureText="Ctrl+E" Click="OnSaveAsClick"/>
+                <MenuItem Header="読み込み...(_O)" Click="OnLoadClick"/>
+                <Separator/>
+                <MenuItem Header="終了(_X)" Click="OnFileExitClick"/>
+            </MenuItem>
+            <MenuItem Header="編集(_E)" SubmenuOpened="OnEditMenuOpened">
+                <MenuItem Name="UndoMenuItem" Header="元に戻す(_U)" InputGestureText="Ctrl+Z" Click="OnUndoMenuClick"/>
+                <MenuItem Name="RedoMenuItem" Header="やり直し(_R)" InputGestureText="Ctrl+Y" Click="OnRedoMenuClick"/>
+                <Separator/>
+                <MenuItem Name="CutMenuItem" Header="切り取り(_T)" InputGestureText="Ctrl+X" Click="OnCutMenuClick"/>
+                <MenuItem Name="CopyMenuItem" Header="コピー(_C)" InputGestureText="Ctrl+C" Click="OnCopyMenuClick"/>
+                <MenuItem Name="PasteMenuItem" Header="貼り付け(_P)" InputGestureText="Ctrl+V" Click="OnPasteMenuClick"/>
+                <MenuItem Name="DeleteMenuItem" Header="削除(_D)" InputGestureText="Delete" Click="OnDeleteMenuClick"/>
+            </MenuItem>
+        </Menu>
         <ToolBarTray DockPanel.Dock="Top">
             <ToolBar>
                 <ToggleButton Name="SelectToolButton" Click="OnToolButtonClick" ToolTip="範囲選択">
@@ -114,6 +132,64 @@
                 <Button Click="OnSaveClick" ToolTip="保存 (Ctrl+S)">
                     <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2" StrokeLineJoin="Round"
                           Data="M3,3 L3,17 L17,17 L17,7 L13,3 Z M6,3 L6,8 L14,8 M6,17 L6,11 L14,11 L14,17"/>
+                </Button>
+
+                <Separator/>
+
+                <Button Click="OnSettingsClick" ToolTip="設定">
+                    <Viewbox Width="36" Height="36" Stretch="Uniform">
+                        <Grid Width="36" Height="36">
+                            <Path Fill="Black">
+                                <Path.Data>
+                                    <GeometryGroup FillRule="Nonzero">
+                                        <EllipseGeometry Center="18,18" RadiusX="10" RadiusY="10"/>
+                                        <RectangleGeometry Rect="15,2,6,6">
+                                            <RectangleGeometry.Transform>
+                                                <RotateTransform Angle="0" CenterX="18" CenterY="18"/>
+                                            </RectangleGeometry.Transform>
+                                        </RectangleGeometry>
+                                        <RectangleGeometry Rect="15,2,6,6">
+                                            <RectangleGeometry.Transform>
+                                                <RotateTransform Angle="45" CenterX="18" CenterY="18"/>
+                                            </RectangleGeometry.Transform>
+                                        </RectangleGeometry>
+                                        <RectangleGeometry Rect="15,2,6,6">
+                                            <RectangleGeometry.Transform>
+                                                <RotateTransform Angle="90" CenterX="18" CenterY="18"/>
+                                            </RectangleGeometry.Transform>
+                                        </RectangleGeometry>
+                                        <RectangleGeometry Rect="15,2,6,6">
+                                            <RectangleGeometry.Transform>
+                                                <RotateTransform Angle="135" CenterX="18" CenterY="18"/>
+                                            </RectangleGeometry.Transform>
+                                        </RectangleGeometry>
+                                        <RectangleGeometry Rect="15,2,6,6">
+                                            <RectangleGeometry.Transform>
+                                                <RotateTransform Angle="180" CenterX="18" CenterY="18"/>
+                                            </RectangleGeometry.Transform>
+                                        </RectangleGeometry>
+                                        <RectangleGeometry Rect="15,2,6,6">
+                                            <RectangleGeometry.Transform>
+                                                <RotateTransform Angle="225" CenterX="18" CenterY="18"/>
+                                            </RectangleGeometry.Transform>
+                                        </RectangleGeometry>
+                                        <RectangleGeometry Rect="15,2,6,6">
+                                            <RectangleGeometry.Transform>
+                                                <RotateTransform Angle="270" CenterX="18" CenterY="18"/>
+                                            </RectangleGeometry.Transform>
+                                        </RectangleGeometry>
+                                        <RectangleGeometry Rect="15,2,6,6">
+                                            <RectangleGeometry.Transform>
+                                                <RotateTransform Angle="315" CenterX="18" CenterY="18"/>
+                                            </RectangleGeometry.Transform>
+                                        </RectangleGeometry>
+                                    </GeometryGroup>
+                                </Path.Data>
+                            </Path>
+                            <Ellipse Width="9" Height="9" Fill="White"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Viewbox>
                 </Button>
             </ToolBar>
         </ToolBarTray>
