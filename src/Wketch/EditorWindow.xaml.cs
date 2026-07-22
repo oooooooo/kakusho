@@ -36,18 +36,15 @@ public partial class EditorWindow : Window
         Mosaic,
     }
 
-    private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color);
-    private sealed record EllipsePayload(Rect Rect, System.Drawing.Color Color);
-    private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color);
-    private sealed record FreehandPayload(IReadOnlyList<Point> Points, System.Drawing.Color Color);
+    private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color, double Thickness);
+    private sealed record EllipsePayload(Rect Rect, System.Drawing.Color Color, double Thickness);
+    private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color, double Thickness);
+    private sealed record FreehandPayload(IReadOnlyList<Point> Points, System.Drawing.Color Color, double Thickness);
     private sealed record TextPayload(string Text, Point Position, System.Drawing.Color Color);
     private sealed record StampPayload(int Number, Point Position, System.Drawing.Color Color);
     private sealed record MosaicPayload(Rect Rect);
 
-    private const int AnnotationThickness = 8;
-    private const int ArrowThickness = AnnotationThickness;
-    private const double ArrowHeadLength = ArrowThickness * 2 * 1.2;
-    private const double ArrowHeadWidth = ArrowThickness * 3 * 1.2;
+    private const double DefaultThickness = 8;
     private const int MosaicBlockSize = 12;
     private const double TextFontSize = 48;
     private const double StampDiameter = 40;
@@ -80,6 +77,10 @@ public partial class EditorWindow : Window
     // rounder/bolder "badge" look of a bare Bold FontWeight on the default family.
     private static readonly System.Windows.Media.FontFamily StampFontFamily = new("Segoe UI Semibold");
 
+    private static double ArrowHeadLengthFor(double thickness) => thickness * 2 * 1.2;
+
+    private static double ArrowHeadWidthFor(double thickness) => thickness * 3 * 1.2;
+
     private static Point ToWpfPoint(GeometryPoint p) => new(p.X, p.Y);
 
     private static System.Windows.Media.PathSegment ToWpfSegment(FreehandGeometry.Segment segment) =>
@@ -93,8 +94,10 @@ public partial class EditorWindow : Window
     private readonly BitmapSource _baseImageSource;
     private ToggleButton[] _toolButtons = Array.Empty<ToggleButton>();
     private Button[] _colorSwatches = Array.Empty<Button>();
+    private Button[] _thicknessButtons = Array.Empty<Button>();
     private Tool _activeTool = Tool.Rectangle;
     private System.Drawing.Color _currentColor = System.Drawing.Color.FromArgb(255, 253, 6, 93);
+    private double _currentThickness = DefaultThickness;
 
     private Point _dragStart;
     private bool _isDragging;
@@ -105,6 +108,7 @@ public partial class EditorWindow : Window
     private readonly HashSet<FrameworkElement> _selectedAnnotations = new();
     private readonly Dictionary<FrameworkElement, FrameworkElement> _selectionOutlines = new();
     private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
+    private readonly Dictionary<FrameworkElement, Action<double>> _arrowThicknessSetters = new();
     private List<object>? _annotationClipboard;
     private readonly PasteCascade _pasteCascade = new();
     private readonly Stack<(Action Undo, Action Redo)> _undoStack = new();
@@ -130,10 +134,12 @@ public partial class EditorWindow : Window
         {
             ColorPink, ColorRed, ColorOrange, ColorYellow, ColorGreen, ColorBlue, ColorBlack, ColorWhite, ColorMoreButton,
         };
+        _thicknessButtons = new[] { ThicknessThin, ThicknessMedium, ThicknessThick };
 
         RectangleToolButton.IsChecked = true;
         SelectSwatch(ColorPink);
-        UpdatePreviewColor();
+        SelectThicknessButton(ThicknessMedium);
+        UpdatePreviewStyle();
 
         CapturedImage.Source = _baseImageSource;
         CapturedImage.Width = _bitmap.Width;
@@ -218,7 +224,7 @@ public partial class EditorWindow : Window
 
         _currentColor = System.Drawing.ColorTranslator.FromHtml(hex);
         SelectSwatch(button);
-        UpdatePreviewColor();
+        UpdatePreviewStyle();
         RecolorSelectedAnnotations(_currentColor);
     }
 
@@ -229,7 +235,7 @@ public partial class EditorWindow : Window
         {
             _currentColor = dialog.Color;
             SelectSwatch(ColorMoreButton);
-            UpdatePreviewColor();
+            UpdatePreviewStyle();
             RecolorSelectedAnnotations(_currentColor);
         }
     }
@@ -392,17 +398,170 @@ public partial class EditorWindow : Window
         selected.BorderBrush = System.Windows.Media.Brushes.DeepSkyBlue;
     }
 
-    private void UpdatePreviewColor()
+    private void OnThicknessButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tagText } button ||
+            !double.TryParse(tagText, NumberStyles.Float, CultureInfo.InvariantCulture, out var thickness))
+        {
+            return;
+        }
+
+        _currentThickness = thickness;
+        SelectThicknessButton(button);
+        UpdatePreviewStyle();
+        RethicknessSelectedAnnotations(thickness);
+    }
+
+    private void SelectThicknessButton(Button selected)
+    {
+        foreach (var button in _thicknessButtons)
+        {
+            button.BorderThickness = new Thickness(1);
+            button.BorderBrush = System.Windows.Media.Brushes.Black;
+        }
+
+        selected.BorderThickness = new Thickness(3);
+        selected.BorderBrush = System.Windows.Media.Brushes.DeepSkyBlue;
+    }
+
+    /// <summary>
+    /// Mirrors <see cref="RecolorSelectedAnnotations"/>: if any annotations are
+    /// selected, clicking a thickness swatch restyles them immediately. Text/Mosaic/
+    /// Stamp have no stroke-thickness concept and are left alone.
+    /// </summary>
+    private void RethicknessSelectedAnnotations(double thickness)
+    {
+        if (_selectedAnnotations.Count == 0)
+        {
+            return;
+        }
+
+        var previousThicknesses = new Dictionary<FrameworkElement, double>();
+        foreach (var root in _selectedAnnotations)
+        {
+            if (_annotationPayloads.TryGetValue(root, out var payload) && TryGetThickness(payload, out var oldThickness))
+            {
+                previousThicknesses[root] = oldThickness;
+                ApplyThickness(root, thickness);
+            }
+        }
+
+        if (previousThicknesses.Count == 0)
+        {
+            return;
+        }
+
+        PushUndo(
+            undo: () =>
+            {
+                foreach (var (root, oldThickness) in previousThicknesses)
+                {
+                    ApplyThickness(root, oldThickness);
+                }
+
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                foreach (var root in previousThicknesses.Keys)
+                {
+                    ApplyThickness(root, thickness);
+                }
+
+                RefreshClipboard();
+            });
+
+        RefreshClipboard();
+    }
+
+    /// <summary>
+    /// Rectangle/Ellipse only need their Stroke updated. Arrow geometry (shaft/head
+    /// size) is derived from thickness, so it goes through the rebuild delegate an
+    /// arrow registers in <see cref="_arrowThicknessSetters"/> at creation time
+    /// instead of a simple property set.
+    /// </summary>
+    private void ApplyThickness(FrameworkElement root, double thickness)
+    {
+        if (root is not Grid grid || grid.Children.Count == 0 || !_annotationPayloads.TryGetValue(root, out var payload))
+        {
+            return;
+        }
+
+        var visual = grid.Children[0];
+
+        switch (payload)
+        {
+            case RectanglePayload r:
+                if (visual is System.Windows.Shapes.Rectangle rectVisual)
+                {
+                    rectVisual.StrokeThickness = thickness;
+                }
+
+                _annotationPayloads[root] = r with { Thickness = thickness };
+                break;
+
+            case EllipsePayload el:
+                if (visual is System.Windows.Shapes.Ellipse ellipseVisual)
+                {
+                    ellipseVisual.StrokeThickness = thickness;
+                }
+
+                _annotationPayloads[root] = el with { Thickness = thickness };
+                break;
+
+            case ArrowPayload a:
+                if (_arrowThicknessSetters.TryGetValue(root, out var setThickness))
+                {
+                    setThickness(thickness);
+                }
+
+                _annotationPayloads[root] = a with { Thickness = thickness };
+                break;
+
+            case FreehandPayload f:
+                if (visual is Viewbox { Child: System.Windows.Shapes.Path freehandPath })
+                {
+                    freehandPath.StrokeThickness = thickness;
+                }
+
+                _annotationPayloads[root] = f with { Thickness = thickness };
+                break;
+        }
+    }
+
+    private static bool TryGetThickness(object payload, out double thickness)
+    {
+        switch (payload)
+        {
+            case RectanglePayload r:
+                thickness = r.Thickness;
+                return true;
+            case EllipsePayload el:
+                thickness = el.Thickness;
+                return true;
+            case ArrowPayload a:
+                thickness = a.Thickness;
+                return true;
+            case FreehandPayload f:
+                thickness = f.Thickness;
+                return true;
+            default:
+                thickness = default;
+                return false;
+        }
+    }
+
+    private void UpdatePreviewStyle()
     {
         var brush = ColorBrush(_currentColor);
         PreviewRect.Stroke = brush;
-        PreviewRect.StrokeThickness = AnnotationThickness;
+        PreviewRect.StrokeThickness = _currentThickness;
         PreviewEllipse.Stroke = brush;
-        PreviewEllipse.StrokeThickness = AnnotationThickness;
+        PreviewEllipse.StrokeThickness = _currentThickness;
         PreviewLine.Stroke = brush;
-        PreviewLine.StrokeThickness = ArrowThickness;
+        PreviewLine.StrokeThickness = _currentThickness;
         PreviewFreehand.Stroke = brush;
-        PreviewFreehand.StrokeThickness = AnnotationThickness;
+        PreviewFreehand.StrokeThickness = _currentThickness;
     }
 
     private static System.Windows.Media.SolidColorBrush ColorBrush(System.Drawing.Color color) =>
@@ -639,15 +798,17 @@ public partial class EditorWindow : Window
         {
             FrameworkElement? pasted = payload switch
             {
-                RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color),
-                EllipsePayload el => AddEllipseAnnotation(Offset(el.Rect, offset), el.Color),
+                RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color, r.Thickness),
+                EllipsePayload el => AddEllipseAnnotation(Offset(el.Rect, offset), el.Color, el.Thickness),
                 ArrowPayload a => AddArrowAnnotation(
                     new Point(a.Start.X + offset, a.Start.Y + offset),
                     new Point(a.End.X + offset, a.End.Y + offset),
-                    a.Color),
+                    a.Color,
+                    a.Thickness),
                 FreehandPayload f => AddFreehandAnnotation(
                     f.Points.Select(p => new Point(p.X + offset, p.Y + offset)).ToList(),
-                    f.Color),
+                    f.Color,
+                    f.Thickness),
                 TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + offset, t.Position.Y + offset), t.Color),
                 StampPayload s => AddStampAnnotation(s.Number, new Point(s.Position.X + offset, s.Position.Y + offset), s.Color),
                 MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, offset)),
@@ -849,7 +1010,7 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddArrowAnnotation(_dragStart, current, _currentColor);
+            AddArrowAnnotation(_dragStart, current, _currentColor, _currentThickness);
         }
         else if (_activeTool == Tool.Freehand)
         {
@@ -872,7 +1033,7 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddFreehandAnnotation(simplified.Select(ToWpfPoint).ToList(), _currentColor);
+            AddFreehandAnnotation(simplified.Select(ToWpfPoint).ToList(), _currentColor, _currentThickness);
         }
         else if (_activeTool == Tool.Ellipse)
         {
@@ -882,7 +1043,7 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddEllipseAnnotation(rect, _currentColor);
+            AddEllipseAnnotation(rect, _currentColor, _currentThickness);
         }
         else
         {
@@ -892,7 +1053,7 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            AddRectangleAnnotation(rect, _currentColor);
+            AddRectangleAnnotation(rect, _currentColor, _currentThickness);
         }
 
         RefreshClipboard();
@@ -1004,29 +1165,29 @@ public partial class EditorWindow : Window
         PreviewCanvas.Children.Remove(textBox);
     }
 
-    private FrameworkElement AddRectangleAnnotation(Rect rect, System.Drawing.Color color)
+    private FrameworkElement AddRectangleAnnotation(Rect rect, System.Drawing.Color color, double thickness)
     {
         var visual = new System.Windows.Shapes.Rectangle
         {
             Stroke = ColorBrush(color),
-            StrokeThickness = AnnotationThickness,
+            StrokeThickness = thickness,
             Fill = System.Windows.Media.Brushes.Transparent,
         };
         var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
-        _annotationPayloads[root] = new RectanglePayload(rect, color);
+        _annotationPayloads[root] = new RectanglePayload(rect, color, thickness);
         return root;
     }
 
-    private FrameworkElement AddEllipseAnnotation(Rect rect, System.Drawing.Color color)
+    private FrameworkElement AddEllipseAnnotation(Rect rect, System.Drawing.Color color, double thickness)
     {
         var visual = new System.Windows.Shapes.Ellipse
         {
             Stroke = ColorBrush(color),
-            StrokeThickness = AnnotationThickness,
+            StrokeThickness = thickness,
             Fill = System.Windows.Media.Brushes.Transparent,
         };
         var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
-        _annotationPayloads[root] = new EllipsePayload(rect, color);
+        _annotationPayloads[root] = new EllipsePayload(rect, color, thickness);
         return root;
     }
 
@@ -1034,9 +1195,11 @@ public partial class EditorWindow : Window
     /// Unlike the other annotation types, an arrow's resize handle doesn't scale its
     /// bounding box (that would also scale the shaft/head thickness); it instead
     /// moves the tip (<c>currentEnd</c>) and rebuilds the geometry from scratch each
-    /// time with the same fixed thickness/head-size constants.
+    /// time. Thickness changes go through the same rebuild via <c>currentThickness</c>
+    /// (registered in <see cref="_arrowThicknessSetters"/>), so head length/width stay
+    /// proportional to whatever thickness is currently set rather than a fixed constant.
     /// </summary>
-    private FrameworkElement AddArrowAnnotation(Point start, Point end, System.Drawing.Color color)
+    private FrameworkElement AddArrowAnnotation(Point start, Point end, System.Drawing.Color color, double thickness)
     {
         var path = new System.Windows.Shapes.Path
         {
@@ -1045,12 +1208,15 @@ public partial class EditorWindow : Window
         };
 
         var currentEnd = end;
+        var currentThickness = thickness;
         Grid? root = null;
-        double pad = (Math.Max(ArrowThickness, ArrowHeadWidth) / 2.0) + 2;
 
         (double Width, double Height, Point Position) Rebuild()
         {
-            var points = ArrowGeometry.Compute(start.X, start.Y, currentEnd.X, currentEnd.Y, ArrowThickness, ArrowHeadLength, ArrowHeadWidth);
+            var headLength = ArrowHeadLengthFor(currentThickness);
+            var headWidth = ArrowHeadWidthFor(currentThickness);
+            var points = ArrowGeometry.Compute(start.X, start.Y, currentEnd.X, currentEnd.Y, currentThickness, headLength, headWidth);
+            double pad = (Math.Max(currentThickness, headWidth) / 2.0) + 2;
 
             // Deliberately not the tight bounding box of `points`: that box's
             // extremes flip between the shaft's and the head's corners as the arrow
@@ -1105,11 +1271,27 @@ public partial class EditorWindow : Window
                 Canvas.SetTop(root!, pos.Y);
             });
 
-        _annotationPayloads[root] = new ArrowPayload(start, end, color);
+        _arrowThicknessSetters[root] = t =>
+        {
+            currentThickness = t;
+            var (_, _, pos) = Rebuild();
+            Canvas.SetLeft(root!, pos.X);
+            Canvas.SetTop(root!, pos.Y);
+        };
+
+        _annotationPayloads[root] = new ArrowPayload(start, end, color, thickness);
         return root;
     }
 
-    private FrameworkElement AddFreehandAnnotation(IReadOnlyList<Point> points, System.Drawing.Color color)
+    /// <summary>
+    /// Unlike Arrow, a freehand stroke's <c>Path.Data</c> never depends on thickness —
+    /// it's baked once from the traced points and just gets a plain
+    /// Stroke/StrokeThickness applied afterward. So it's wrapped in a
+    /// <c>Viewbox{Stretch=Fill}</c> like Text/Stamp: the resize handle proportionally
+    /// scales the whole traced shape, and no custom resize/thickness closures are
+    /// needed at all.
+    /// </summary>
+    private FrameworkElement AddFreehandAnnotation(IReadOnlyList<Point> points, System.Drawing.Color color, double thickness)
     {
         var geometryPoints = points.Select(p => new GeometryPoint(p.X, p.Y)).ToArray();
         var (minX, minY, maxX, maxY) = FreehandGeometry.BoundingBox(geometryPoints);
@@ -1121,7 +1303,7 @@ public partial class EditorWindow : Window
         var path = new System.Windows.Shapes.Path
         {
             Stroke = ColorBrush(color),
-            StrokeThickness = AnnotationThickness,
+            StrokeThickness = thickness,
             Fill = System.Windows.Media.Brushes.Transparent,
             StrokeStartLineCap = System.Windows.Media.PenLineCap.Round,
             StrokeEndLineCap = System.Windows.Media.PenLineCap.Round,
@@ -1132,7 +1314,7 @@ public partial class EditorWindow : Window
 
         var viewbox = new Viewbox { Child = path, Stretch = System.Windows.Media.Stretch.Fill };
         var root = AddAnnotation(viewbox, width, height, origin);
-        _annotationPayloads[root] = new FreehandPayload(points, color);
+        _annotationPayloads[root] = new FreehandPayload(points, color, thickness);
         return root;
     }
 

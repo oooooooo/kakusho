@@ -274,7 +274,12 @@ edges) rather than comparing against one fixed color.
   baked into the captured
   `Bitmap`) with its own payload record for cut/copy/paste; the final image
   is only produced by rendering the whole visual tree via
-  `RenderTargetBitmap` at save/copy time. **Freehand** is built on
+  `RenderTargetBitmap` at save/copy time. Rectangle/Ellipse/Arrow/Freehand
+  share a selectable stroke thickness (`_currentThickness`, three swatch
+  presets) alongside the existing color swatch row — same "restyle the
+  current selection immediately" pattern as color, via
+  `RethicknessSelectedAnnotations`/`ApplyThickness` mirroring
+  `RecolorSelectedAnnotations`/`RecolorAnnotation`. **Freehand** is built on
   `FreehandGeometry.cs` (a WPF-free pure-math class mirroring
   `ArrowGeometry.cs`'s pattern for the same UI-thread-free-unit-testing
   reason): raw MouseMove points are thinned via `Simplify` (drops points

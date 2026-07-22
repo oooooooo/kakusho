@@ -81,6 +81,20 @@
 
                 <Separator/>
 
+                <StackPanel Orientation="Horizontal">
+                    <Button Name="ThicknessThin" Click="OnThicknessButtonClick" Tag="4" Width="36" Height="36" Margin="2,0" ToolTip="細">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                    <Button Name="ThicknessMedium" Click="OnThicknessButtonClick" Tag="8" Width="36" Height="36" Margin="2,0" ToolTip="中">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                    <Button Name="ThicknessThick" Click="OnThicknessButtonClick" Tag="14" Width="36" Height="36" Margin="2,0" ToolTip="太">
+                        <Line X1="4" Y1="18" X2="32" Y2="18" Stroke="Black" StrokeThickness="11" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                </StackPanel>
+
+                <Separator/>
+
                 <Button Click="OnSaveClick" ToolTip="保存 (Ctrl+S)">
                     <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2" StrokeLineJoin="Round"
                           Data="M3,3 L3,17 L17,17 L17,7 L13,3 Z M6,3 L6,8 L14,8 M6,17 L6,11 L14,11 L14,17"/>

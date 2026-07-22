@@ -132,7 +132,10 @@ dragging any one of them moves all of them together.
 
 A color swatch row next to the tools sets the color used by
 Rectangle/Ellipse/Arrow/Freehand/Text/numbered stamps (Mosaic ignores it).
-The last swatch (`…`) opens a full color picker for any custom color.
+The last swatch (`…`) opens a full color picker for any custom color. A
+second row of three stroke-thickness swatches (thin/medium/thick) sets the
+outline width used by Rectangle/Ellipse/Arrow/Freehand (an arrow's head
+scales with its thickness too).
 
 **Freehand smoothing**: the raw mouse-move points are smoothed into a curve
 of quadratic Bezier segments as you draw (each segment's control point is one
