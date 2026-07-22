@@ -273,8 +273,17 @@ edges) rather than comparing against one fixed color.
   live, movable/resizable WPF overlay (never baked into the captured
   `Bitmap`) with its own payload record for cut/copy/paste; the final image
   is only produced by rendering the whole visual tree via
-  `RenderTargetBitmap` at save/copy time. Undo is a `Stack<Action>` of
-  reversal closures pushed by every add/delete/move/resize/recolor. On
+  `RenderTargetBitmap` at save/copy time. Undo/redo is a pair of
+  `Stack<(Action Undo, Action Redo)>` — every add/delete/move/resize/recolor
+  pushes both a reversal closure and a matching reapply closure onto the undo
+  stack (any new action clears the redo stack); `Undo()`/`Redo()` pop from one
+  stack, invoke, and push the same pair onto the other, so repeated undo/redo
+  toggles freely without losing history. Resize undo/redo in particular is
+  generalized as a `captureResizeSnapshot`/`restoreResizeSnapshot` pair on
+  `AddAnnotation` (captured once at drag-start and once at drag-end) rather
+  than a resize-specific reversal, since a plain "undo closure" can't also
+  serve as "redo" — arrows snapshot their end `Point` instead of a `Size`
+  since their shaft/head thickness must not scale with the bounding box. On
   construction it computes one `_autoSaveFilePath` (under the configured
   `SaveFolder`, named from the foreground-window title + a capture-time
   timestamp) that stays fixed for the window's lifetime; every

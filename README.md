@@ -134,7 +134,8 @@ custom color.
 | --- | --- |
 | Delete the selected annotation(s) | `Delete` or `Backspace` |
 | Cut / copy / paste the selected annotation(s) | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` (repeated `Ctrl+V` cascades further out each time) |
-| Undo the last add/move/resize/delete | `Ctrl+Z` |
+| Undo the last add/move/resize/recolor/delete | `Ctrl+Z` |
+| Redo | `Ctrl+Y` or `Ctrl+Shift+Z` |
 | Save to a PNG file | `Ctrl+S` / `Ctrl+E`, or the save icon |
 
 Resizing an arrow lengthens/shortens it without changing its shaft or

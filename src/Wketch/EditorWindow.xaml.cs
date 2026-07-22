@@ -65,7 +65,8 @@ public partial class EditorWindow : Window
     private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
     private List<object>? _annotationClipboard;
     private readonly PasteCascade _pasteCascade = new();
-    private readonly Stack<Action> _undoStack = new();
+    private readonly Stack<(Action Undo, Action Redo)> _undoStack = new();
+    private readonly Stack<(Action Undo, Action Redo)> _redoStack = new();
 
     public EditorWindow(System.Drawing.Bitmap bitmap, string fileNamePrefix, string saveFolder)
     {
@@ -202,15 +203,25 @@ public partial class EditorWindow : Window
             return;
         }
 
-        PushUndo(() =>
-        {
-            foreach (var (root, oldColor) in previousColors)
+        PushUndo(
+            undo: () =>
             {
-                RecolorAnnotation(root, oldColor);
-            }
+                foreach (var (root, oldColor) in previousColors)
+                {
+                    RecolorAnnotation(root, oldColor);
+                }
 
-            RefreshClipboard();
-        });
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                foreach (var root in previousColors.Keys)
+                {
+                    RecolorAnnotation(root, color);
+                }
+
+                RefreshClipboard();
+            });
 
         RefreshClipboard();
     }
@@ -304,6 +315,7 @@ public partial class EditorWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
         bool textBoxActive = _activeTextBox is not null;
 
         if (ctrl && (e.Key == Key.S || e.Key == Key.E))
@@ -311,9 +323,16 @@ public partial class EditorWindow : Window
             SaveToFile();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.Z && !textBoxActive)
+        else if (ctrl && e.Key == Key.Z && !shift && !textBoxActive)
         {
             Undo();
+            e.Handled = true;
+        }
+        else if (ctrl && (e.Key == Key.Y || (e.Key == Key.Z && shift)) && !textBoxActive)
+        {
+            // Ctrl+Y is the Windows-standard redo shortcut; Ctrl+Shift+Z covers the
+            // convention many web/Mac apps use instead.
+            Redo();
             e.Handled = true;
         }
         else if (ctrl && e.Key == Key.C && !textBoxActive && _selectedAnnotations.Count > 0)
@@ -338,7 +357,18 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void PushUndo(Action undo) => _undoStack.Push(undo);
+    /// <summary>
+    /// Registers a reversible action just performed. <paramref name="redo"/> must
+    /// reproduce the exact same end state <paramref name="undo"/> reverses from —
+    /// it's what re-applies the action if the user undoes and then redoes it.
+    /// Any new action clears the redo stack, matching standard editor behavior:
+    /// redo history is only valid for a straight-line undo you haven't diverged from.
+    /// </summary>
+    private void PushUndo(Action undo, Action redo)
+    {
+        _undoStack.Push((undo, redo));
+        _redoStack.Clear();
+    }
 
     private void Undo()
     {
@@ -347,7 +377,21 @@ public partial class EditorWindow : Window
             return;
         }
 
-        _undoStack.Pop().Invoke();
+        var entry = _undoStack.Pop();
+        entry.Undo();
+        _redoStack.Push(entry);
+    }
+
+    private void Redo()
+    {
+        if (_redoStack.Count == 0)
+        {
+            return;
+        }
+
+        var entry = _redoStack.Pop();
+        entry.Redo();
+        _undoStack.Push(entry);
     }
 
     private void ClearSelection()
@@ -431,15 +475,26 @@ public partial class EditorWindow : Window
 
         _selectedAnnotations.Clear();
 
-        PushUndo(() =>
-        {
-            foreach (var (root, index) in restoreEntries.OrderBy(entry => entry.Index))
+        PushUndo(
+            undo: () =>
             {
-                PreviewCanvas.Children.Insert(Math.Min(index, PreviewCanvas.Children.Count), root);
-            }
+                foreach (var (root, index) in restoreEntries.OrderBy(entry => entry.Index))
+                {
+                    PreviewCanvas.Children.Insert(Math.Min(index, PreviewCanvas.Children.Count), root);
+                }
 
-            RefreshClipboard();
-        });
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                foreach (var (root, _) in restoreEntries)
+                {
+                    PreviewCanvas.Children.Remove(root);
+                    _selectedAnnotations.Remove(root);
+                }
+
+                RefreshClipboard();
+            });
 
         RefreshClipboard();
     }
@@ -779,7 +834,6 @@ public partial class EditorWindow : Window
         };
 
         var currentEnd = end;
-        var undoEnd = end;
         Grid? root = null;
         double pad = (Math.Max(ArrowThickness, ArrowHeadWidth) / 2.0) + 2;
 
@@ -824,7 +878,6 @@ public partial class EditorWindow : Window
 
         root = (Grid)AddAnnotation(
             path, initialWidth, initialHeight, initialPosition,
-            onResizeBegin: () => undoEnd = currentEnd,
             onResizeDrag: (dx, dy) =>
             {
                 currentEnd = new Point(currentEnd.X + dx, currentEnd.Y + dy);
@@ -832,9 +885,10 @@ public partial class EditorWindow : Window
                 Canvas.SetLeft(root!, pos.X);
                 Canvas.SetTop(root!, pos.Y);
             },
-            onResizeUndo: () =>
+            captureResizeSnapshot: () => currentEnd,
+            restoreResizeSnapshot: snapshot =>
             {
-                currentEnd = undoEnd;
+                currentEnd = (Point)snapshot!;
                 var (_, _, pos) = Rebuild();
                 Canvas.SetLeft(root!, pos.X);
                 Canvas.SetTop(root!, pos.Y);
@@ -894,17 +948,29 @@ public partial class EditorWindow : Window
     /// If this annotation is part of the current multi-selection when a drag on its
     /// move-area starts, every other selected annotation moves along with it.
     ///
-    /// By default resizing adjusts <paramref name="visual"/>'s Width/Height directly.
-    /// Pass <paramref name="onResizeDrag"/> (plus <paramref name="onResizeBegin"/>/
-    /// <paramref name="onResizeUndo"/>) to override that — used by arrows, whose
-    /// shaft/head thickness must not scale with the bounding box.
+    /// By default resizing adjusts <paramref name="visual"/>'s Width/Height directly,
+    /// and undo/redo snapshot that same Size. Pass <paramref name="onResizeDrag"/>
+    /// (plus <paramref name="captureResizeSnapshot"/>/<paramref name="restoreResizeSnapshot"/>)
+    /// to override that — used by arrows, whose shaft/head thickness must not scale
+    /// with the bounding box; there the snapshot is the arrow's end point instead of a Size.
+    /// <paramref name="captureResizeSnapshot"/> is called once when a resize drag starts
+    /// and once when it ends, so <paramref name="restoreResizeSnapshot"/> can put either
+    /// endpoint back — the same pair of snapshots backs both undo and redo.
     /// </summary>
     private FrameworkElement AddAnnotation(
         FrameworkElement visual, double width, double height, Point position,
-        Action? onResizeBegin = null,
         Action<double, double>? onResizeDrag = null,
-        Action? onResizeUndo = null)
+        Func<object>? captureResizeSnapshot = null,
+        Action<object>? restoreResizeSnapshot = null)
     {
+        Func<object> captureSnapshot = captureResizeSnapshot ?? (() => new Size(visual.Width, visual.Height));
+        Action<object> restoreSnapshot = restoreResizeSnapshot ?? (snapshot =>
+        {
+            var size = (Size)snapshot;
+            visual.Width = size.Width;
+            visual.Height = size.Height;
+        });
+
         visual.Width = width;
         visual.Height = height;
 
@@ -962,12 +1028,18 @@ public partial class EditorWindow : Window
         Canvas.SetLeft(root, position.X);
         Canvas.SetTop(root, position.Y);
         PreviewCanvas.Children.Add(root);
-        PushUndo(() =>
-        {
-            PreviewCanvas.Children.Remove(root);
-            _selectedAnnotations.Remove(root);
-            RefreshClipboard();
-        });
+        PushUndo(
+            undo: () =>
+            {
+                PreviewCanvas.Children.Remove(root);
+                _selectedAnnotations.Remove(root);
+                RefreshClipboard();
+            },
+            redo: () =>
+            {
+                PreviewCanvas.Children.Add(root);
+                RefreshClipboard();
+            });
 
         Point? moveDragStart = null;
         var moveOriginalPositions = new Dictionary<FrameworkElement, Point>();
@@ -1033,21 +1105,35 @@ public partial class EditorWindow : Window
             moveArea.ReleaseMouseCapture();
 
             var restorePositions = new Dictionary<FrameworkElement, Point>(moveOriginalPositions);
-            PushUndo(() =>
-            {
-                foreach (var (selected, original) in restorePositions)
+            var finalPositions = restorePositions.Keys.ToDictionary(
+                selected => selected,
+                selected => new Point(Canvas.GetLeft(selected), Canvas.GetTop(selected)));
+            PushUndo(
+                undo: () =>
                 {
-                    Canvas.SetLeft(selected, original.X);
-                    Canvas.SetTop(selected, original.Y);
-                }
+                    foreach (var (selected, original) in restorePositions)
+                    {
+                        Canvas.SetLeft(selected, original.X);
+                        Canvas.SetTop(selected, original.Y);
+                    }
 
-                RefreshClipboard();
-            });
+                    RefreshClipboard();
+                },
+                redo: () =>
+                {
+                    foreach (var (selected, final) in finalPositions)
+                    {
+                        Canvas.SetLeft(selected, final.X);
+                        Canvas.SetTop(selected, final.Y);
+                    }
+
+                    RefreshClipboard();
+                });
             RefreshClipboard();
         };
 
         Point? resizeDragStart = null;
-        Size resizeOriginalSize = default;
+        object? resizeBeforeSnapshot = null;
         resizeHandle.MouseLeftButtonDown += (_, e) =>
         {
             if (!_selectedAnnotations.Contains(root))
@@ -1056,8 +1142,7 @@ public partial class EditorWindow : Window
             }
 
             resizeDragStart = e.GetPosition(PreviewCanvas);
-            resizeOriginalSize = new Size(visual.Width, visual.Height);
-            onResizeBegin?.Invoke();
+            resizeBeforeSnapshot = captureSnapshot();
             resizeHandle.CaptureMouse();
             e.Handled = true;
         };
@@ -1091,24 +1176,19 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            if (onResizeUndo is not null)
-            {
-                PushUndo(() =>
+            var before = resizeBeforeSnapshot!;
+            var after = captureSnapshot();
+            PushUndo(
+                undo: () =>
                 {
-                    onResizeUndo();
+                    restoreSnapshot(before);
+                    RefreshClipboard();
+                },
+                redo: () =>
+                {
+                    restoreSnapshot(after);
                     RefreshClipboard();
                 });
-            }
-            else
-            {
-                var restoreSize = resizeOriginalSize;
-                PushUndo(() =>
-                {
-                    visual.Width = restoreSize.Width;
-                    visual.Height = restoreSize.Height;
-                    RefreshClipboard();
-                });
-            }
 
             resizeDragStart = null;
             resizeHandle.ReleaseMouseCapture();
