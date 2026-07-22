@@ -27,12 +27,14 @@ public partial class EditorWindow : Window
     {
         Select,
         Rectangle,
+        Ellipse,
         Arrow,
         Text,
         Mosaic,
     }
 
     private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color);
+    private sealed record EllipsePayload(Rect Rect, System.Drawing.Color Color);
     private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color);
     private sealed record TextPayload(string Text, Point Position, System.Drawing.Color Color);
     private sealed record MosaicPayload(Rect Rect);
@@ -79,7 +81,7 @@ public partial class EditorWindow : Window
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
         MaxHeight = SystemParameters.WorkArea.Height * 0.95;
 
-        _toolButtons = new[] { SelectToolButton, RectangleToolButton, ArrowToolButton, TextToolButton, MosaicToolButton };
+        _toolButtons = new[] { SelectToolButton, RectangleToolButton, EllipseToolButton, ArrowToolButton, TextToolButton, MosaicToolButton };
         _colorSwatches = new[]
         {
             ColorPink, ColorRed, ColorOrange, ColorYellow, ColorGreen, ColorBlue, ColorBlack, ColorWhite, ColorMoreButton,
@@ -136,6 +138,10 @@ public partial class EditorWindow : Window
         else if (ReferenceEquals(sender, RectangleToolButton))
         {
             _activeTool = Tool.Rectangle;
+        }
+        else if (ReferenceEquals(sender, EllipseToolButton))
+        {
+            _activeTool = Tool.Ellipse;
         }
         else if (ReferenceEquals(sender, ArrowToolButton))
         {
@@ -247,6 +253,15 @@ public partial class EditorWindow : Window
                 _annotationPayloads[root] = r with { Color = color };
                 break;
 
+            case EllipsePayload el:
+                if (visual is System.Windows.Shapes.Ellipse ellipseVisual)
+                {
+                    ellipseVisual.Stroke = brush;
+                }
+
+                _annotationPayloads[root] = el with { Color = color };
+                break;
+
             case ArrowPayload a:
                 if (visual is System.Windows.Shapes.Path arrowPath)
                 {
@@ -273,6 +288,9 @@ public partial class EditorWindow : Window
         {
             case RectanglePayload r:
                 color = r.Color;
+                return true;
+            case EllipsePayload el:
+                color = el.Color;
                 return true;
             case ArrowPayload a:
                 color = a.Color;
@@ -303,6 +321,8 @@ public partial class EditorWindow : Window
         var brush = ColorBrush(_currentColor);
         PreviewRect.Stroke = brush;
         PreviewRect.StrokeThickness = AnnotationThickness;
+        PreviewEllipse.Stroke = brush;
+        PreviewEllipse.StrokeThickness = AnnotationThickness;
         PreviewLine.Stroke = brush;
         PreviewLine.StrokeThickness = ArrowThickness;
     }
@@ -542,6 +562,7 @@ public partial class EditorWindow : Window
             FrameworkElement? pasted = payload switch
             {
                 RectanglePayload r => AddRectangleAnnotation(Offset(r.Rect, offset), r.Color),
+                EllipsePayload el => AddEllipseAnnotation(Offset(el.Rect, offset), el.Color),
                 ArrowPayload a => AddArrowAnnotation(
                     new Point(a.Start.X + offset, a.Start.Y + offset),
                     new Point(a.End.X + offset, a.End.Y + offset),
@@ -621,6 +642,10 @@ public partial class EditorWindow : Window
             PreviewLine.Y1 = PreviewLine.Y2 = position.Y;
             PreviewLine.Visibility = Visibility.Visible;
         }
+        else if (_activeTool == Tool.Ellipse)
+        {
+            PreviewEllipse.Visibility = Visibility.Visible;
+        }
         else
         {
             PreviewRect.Visibility = Visibility.Visible;
@@ -650,6 +675,16 @@ public partial class EditorWindow : Window
         {
             PreviewLine.X2 = current.X;
             PreviewLine.Y2 = current.Y;
+            return;
+        }
+
+        if (_activeTool == Tool.Ellipse)
+        {
+            var ellipseRect = NormalizedRect(_dragStart, current);
+            Canvas.SetLeft(PreviewEllipse, ellipseRect.X);
+            Canvas.SetTop(PreviewEllipse, ellipseRect.Y);
+            PreviewEllipse.Width = ellipseRect.Width;
+            PreviewEllipse.Height = ellipseRect.Height;
             return;
         }
 
@@ -695,6 +730,7 @@ public partial class EditorWindow : Window
 
         PreviewRect.Visibility = Visibility.Collapsed;
         PreviewLine.Visibility = Visibility.Collapsed;
+        PreviewEllipse.Visibility = Visibility.Collapsed;
 
         if (_activeTool == Tool.Arrow)
         {
@@ -704,6 +740,16 @@ public partial class EditorWindow : Window
             }
 
             AddArrowAnnotation(_dragStart, current, _currentColor);
+        }
+        else if (_activeTool == Tool.Ellipse)
+        {
+            var rect = NormalizedRect(_dragStart, current);
+            if (rect.Width < 2 || rect.Height < 2)
+            {
+                return;
+            }
+
+            AddEllipseAnnotation(rect, _currentColor);
         }
         else
         {
@@ -816,6 +862,19 @@ public partial class EditorWindow : Window
         };
         var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
         _annotationPayloads[root] = new RectanglePayload(rect, color);
+        return root;
+    }
+
+    private FrameworkElement AddEllipseAnnotation(Rect rect, System.Drawing.Color color)
+    {
+        var visual = new System.Windows.Shapes.Ellipse
+        {
+            Stroke = ColorBrush(color),
+            StrokeThickness = AnnotationThickness,
+            Fill = System.Windows.Media.Brushes.Transparent,
+        };
+        var root = AddAnnotation(visual, rect.Width, rect.Height, new Point(rect.X, rect.Y));
+        _annotationPayloads[root] = new EllipsePayload(rect, color);
         return root;
     }
 

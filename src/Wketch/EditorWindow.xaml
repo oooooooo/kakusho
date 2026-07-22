@@ -17,6 +17,9 @@
                     <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
                           Data="M2,2 L18,2 L18,16 L2,16 Z"/>
                 </ToggleButton>
+                <ToggleButton Name="EllipseToolButton" Click="OnToolButtonClick" ToolTip="楕円">
+                    <Ellipse Width="34" Height="26" Stretch="Uniform" Stroke="Black" StrokeThickness="2"/>
+                </ToggleButton>
                 <ToggleButton Name="ArrowToolButton" Click="OnToolButtonClick" ToolTip="矢印">
                     <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -83,6 +86,11 @@
                                StrokeThickness="4"
                                IsHitTestVisible="False"
                                Visibility="Collapsed"/>
+                    <Ellipse Name="PreviewEllipse"
+                             Stroke="#FFFD065D"
+                             StrokeThickness="4"
+                             IsHitTestVisible="False"
+                             Visibility="Collapsed"/>
                     <Line Name="PreviewLine"
                           Stroke="#FFFD065D"
                           StrokeThickness="4"

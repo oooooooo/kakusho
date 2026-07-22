@@ -113,11 +113,12 @@ default, so you can start drawing immediately without picking a tool first.
 | --- | --- | --- |
 | ⬚ (dashed) | Select | Drag a rubber-band over annotations to select all of them at once |
 | ▢ | Rectangle | Drag over the image to draw an outlined box |
+| ◯ | Ellipse | Drag over the image to draw an outlined oval, from one corner of its bounding box to the other |
 | ↗ | Arrow | Drag from the start point to where the arrowhead should point |
 | A | Text | Click to place a caret, type, then `Enter` to commit (`Esc` to cancel) |
 | ▦ | Mosaic | Drag over the image to pixelate that area |
 
-Every annotation (rectangle, arrow, text, mosaic) stays live after it's placed:
+Every annotation (rectangle, ellipse, arrow, text, mosaic) stays live after it's placed:
 click it to select it, drag it to move it around, or drag its bottom-right
 handle to resize it. None of this is baked into the captured image until you
 save or copy — the final image is only composited at that point.
@@ -126,7 +127,7 @@ Clicking one annotation that's already part of a multi-selection (made with
 the select tool's rubber-band drag) keeps the whole group selected, so
 dragging any one of them moves all of them together.
 
-A color swatch row next to the tools sets the color used by Rectangle/Arrow/Text
+A color swatch row next to the tools sets the color used by Rectangle/Ellipse/Arrow/Text
 (Mosaic ignores it). The last swatch (`…`) opens a full color picker for any
 custom color.
 

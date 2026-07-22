@@ -269,7 +269,7 @@ edges) rather than comparing against one fixed color.
   exists instead of keeping the big overlay up.
 - **`EditorWindow`** — the annotation editor. Tools: Select (rubber-band
   marquee, also supports Shift+click to toggle items in/out of a
-  multi-selection), Rectangle, Arrow, Text, Mosaic. Every annotation is a
+  multi-selection), Rectangle, Ellipse, Arrow, Text, Mosaic. Every annotation is a
   live, movable/resizable WPF overlay (never baked into the captured
   `Bitmap`) with its own payload record for cut/copy/paste; the final image
   is only produced by rendering the whole visual tree via
