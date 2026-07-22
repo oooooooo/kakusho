@@ -115,10 +115,11 @@ default, so you can start drawing immediately without picking a tool first.
 | ▢ | Rectangle | Drag over the image to draw an outlined box |
 | ◯ | Ellipse | Drag over the image to draw an outlined oval, from one corner of its bounding box to the other |
 | ↗ | Arrow | Drag from the start point to where the arrowhead should point |
+| 〜 | Freehand | Drag to draw a pen stroke, smoothed as you go (see below) |
 | A | Text | Click to place a caret, type, then `Enter` to commit (`Esc` to cancel) |
 | ▦ | Mosaic | Drag over the image to pixelate that area |
 
-Every annotation (rectangle, ellipse, arrow, text, mosaic) stays live after it's placed:
+Every annotation (rectangle, ellipse, arrow, freehand stroke, text, mosaic) stays live after it's placed:
 click it to select it, drag it to move it around, or drag its bottom-right
 handle to resize it. None of this is baked into the captured image until you
 save or copy — the final image is only composited at that point.
@@ -127,9 +128,16 @@ Clicking one annotation that's already part of a multi-selection (made with
 the select tool's rubber-band drag) keeps the whole group selected, so
 dragging any one of them moves all of them together.
 
-A color swatch row next to the tools sets the color used by Rectangle/Ellipse/Arrow/Text
+A color swatch row next to the tools sets the color used by Rectangle/Ellipse/Arrow/Freehand/Text
 (Mosaic ignores it). The last swatch (`…`) opens a full color picker for any
 custom color.
+
+**Freehand smoothing**: the raw mouse-move points are smoothed into a curve
+of quadratic Bezier segments as you draw (each segment's control point is one
+of your actual drawn points, and a quadratic Bezier curve is mathematically
+confined to the triangle formed by its start/control/end points) — so the
+line comes out smooth without ever bulging outside the trajectory you
+actually drew, unlike a plain interpolating spline.
 
 | Action | How |
 | --- | --- |

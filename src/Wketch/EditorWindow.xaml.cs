@@ -29,6 +29,7 @@ public partial class EditorWindow : Window
         Rectangle,
         Ellipse,
         Arrow,
+        Freehand,
         Text,
         Mosaic,
     }
@@ -36,6 +37,7 @@ public partial class EditorWindow : Window
     private sealed record RectanglePayload(Rect Rect, System.Drawing.Color Color);
     private sealed record EllipsePayload(Rect Rect, System.Drawing.Color Color);
     private sealed record ArrowPayload(Point Start, Point End, System.Drawing.Color Color);
+    private sealed record FreehandPayload(IReadOnlyList<Point> Points, System.Drawing.Color Color);
     private sealed record TextPayload(string Text, Point Position, System.Drawing.Color Color);
     private sealed record MosaicPayload(Rect Rect);
 
@@ -48,6 +50,34 @@ public partial class EditorWindow : Window
     private const double ResizeHandleSize = 14;
     private const double PasteOffset = 24;
 
+    // Filters oversampled MouseMove jitter out of a freehand stroke before smoothing.
+    // Tuned by feel: small enough to preserve detail, large enough to smooth jitter.
+    private const double FreehandSimplifyDistance = 3;
+
+    /// <summary>
+    /// Converts <see cref="FreehandGeometry.Smooth"/>'s pure-math segment list into an
+    /// actual WPF <see cref="System.Windows.Media.PathGeometry"/>. This WPF-facing
+    /// conversion step is deliberately kept separate from (and thin over) the pure
+    /// geometry math, mirroring how <c>AddArrowAnnotation</c>'s <c>Rebuild()</c>
+    /// converts <see cref="ArrowGeometry.Compute"/>'s output into real Path data.
+    /// </summary>
+    private static System.Windows.Media.PathGeometry BuildFreehandGeometry(GeometryPoint[] points)
+    {
+        var segments = FreehandGeometry.Smooth(points);
+        var figure = new System.Windows.Media.PathFigure(
+            ToWpfPoint(points[0]),
+            segments.Select(ToWpfSegment),
+            false);
+        return new System.Windows.Media.PathGeometry(new[] { figure });
+    }
+
+    private static Point ToWpfPoint(GeometryPoint p) => new(p.X, p.Y);
+
+    private static System.Windows.Media.PathSegment ToWpfSegment(FreehandGeometry.Segment segment) =>
+        segment.Control is { } control
+            ? new System.Windows.Media.QuadraticBezierSegment(ToWpfPoint(control), ToWpfPoint(segment.End), true)
+            : new System.Windows.Media.LineSegment(ToWpfPoint(segment.End), true);
+
     private readonly System.Drawing.Bitmap _bitmap;
     private readonly string _fileNamePrefix;
     private readonly string _autoSaveFilePath;
@@ -59,6 +89,7 @@ public partial class EditorWindow : Window
 
     private Point _dragStart;
     private bool _isDragging;
+    private readonly List<Point> _freehandRawPoints = new();
     private TextBox? _activeTextBox;
     private Point _textInputPosition;
 
@@ -81,7 +112,7 @@ public partial class EditorWindow : Window
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
         MaxHeight = SystemParameters.WorkArea.Height * 0.95;
 
-        _toolButtons = new[] { SelectToolButton, RectangleToolButton, EllipseToolButton, ArrowToolButton, TextToolButton, MosaicToolButton };
+        _toolButtons = new[] { SelectToolButton, RectangleToolButton, EllipseToolButton, ArrowToolButton, FreehandToolButton, TextToolButton, MosaicToolButton };
         _colorSwatches = new[]
         {
             ColorPink, ColorRed, ColorOrange, ColorYellow, ColorGreen, ColorBlue, ColorBlack, ColorWhite, ColorMoreButton,
@@ -146,6 +177,10 @@ public partial class EditorWindow : Window
         else if (ReferenceEquals(sender, ArrowToolButton))
         {
             _activeTool = Tool.Arrow;
+        }
+        else if (ReferenceEquals(sender, FreehandToolButton))
+        {
+            _activeTool = Tool.Freehand;
         }
         else if (ReferenceEquals(sender, TextToolButton))
         {
@@ -271,6 +306,15 @@ public partial class EditorWindow : Window
                 _annotationPayloads[root] = a with { Color = color };
                 break;
 
+            case FreehandPayload f:
+                if (visual is Viewbox { Child: System.Windows.Shapes.Path freehandPath })
+                {
+                    freehandPath.Stroke = brush;
+                }
+
+                _annotationPayloads[root] = f with { Color = color };
+                break;
+
             case TextPayload t:
                 if (visual is Viewbox { Child: TextBlock textBlock })
                 {
@@ -294,6 +338,9 @@ public partial class EditorWindow : Window
                 return true;
             case ArrowPayload a:
                 color = a.Color;
+                return true;
+            case FreehandPayload f:
+                color = f.Color;
                 return true;
             case TextPayload t:
                 color = t.Color;
@@ -325,6 +372,8 @@ public partial class EditorWindow : Window
         PreviewEllipse.StrokeThickness = AnnotationThickness;
         PreviewLine.Stroke = brush;
         PreviewLine.StrokeThickness = ArrowThickness;
+        PreviewFreehand.Stroke = brush;
+        PreviewFreehand.StrokeThickness = AnnotationThickness;
     }
 
     private static System.Windows.Media.SolidColorBrush ColorBrush(System.Drawing.Color color) =>
@@ -567,6 +616,9 @@ public partial class EditorWindow : Window
                     new Point(a.Start.X + offset, a.Start.Y + offset),
                     new Point(a.End.X + offset, a.End.Y + offset),
                     a.Color),
+                FreehandPayload f => AddFreehandAnnotation(
+                    f.Points.Select(p => new Point(p.X + offset, p.Y + offset)).ToList(),
+                    f.Color),
                 TextPayload t => AddTextAnnotation(t.Text, new Point(t.Position.X + offset, t.Position.Y + offset), t.Color),
                 MosaicPayload m => AddMosaicAnnotation(Offset(m.Rect, offset)),
                 _ => null,
@@ -632,6 +684,17 @@ public partial class EditorWindow : Window
             return;
         }
 
+        if (_activeTool == Tool.Freehand)
+        {
+            _freehandRawPoints.Clear();
+            _freehandRawPoints.Add(position);
+            _isDragging = true;
+            PreviewCanvas.CaptureMouse();
+            PreviewFreehand.Data = null;
+            PreviewFreehand.Visibility = Visibility.Visible;
+            return;
+        }
+
         _dragStart = position;
         _isDragging = true;
         PreviewCanvas.CaptureMouse();
@@ -675,6 +738,15 @@ public partial class EditorWindow : Window
         {
             PreviewLine.X2 = current.X;
             PreviewLine.Y2 = current.Y;
+            return;
+        }
+
+        if (_activeTool == Tool.Freehand)
+        {
+            _freehandRawPoints.Add(current);
+            var raw = _freehandRawPoints.Select(p => new GeometryPoint(p.X, p.Y)).ToArray();
+            var simplified = FreehandGeometry.Simplify(raw, FreehandSimplifyDistance);
+            PreviewFreehand.Data = simplified.Length >= 2 ? BuildFreehandGeometry(simplified) : null;
             return;
         }
 
@@ -731,6 +803,8 @@ public partial class EditorWindow : Window
         PreviewRect.Visibility = Visibility.Collapsed;
         PreviewLine.Visibility = Visibility.Collapsed;
         PreviewEllipse.Visibility = Visibility.Collapsed;
+        PreviewFreehand.Visibility = Visibility.Collapsed;
+        PreviewFreehand.Data = null;
 
         if (_activeTool == Tool.Arrow)
         {
@@ -740,6 +814,29 @@ public partial class EditorWindow : Window
             }
 
             AddArrowAnnotation(_dragStart, current, _currentColor);
+        }
+        else if (_activeTool == Tool.Freehand)
+        {
+            var raw = _freehandRawPoints.Select(p => new GeometryPoint(p.X, p.Y)).ToArray();
+            var simplified = FreehandGeometry.Simplify(raw, FreehandSimplifyDistance);
+            _freehandRawPoints.Clear();
+
+            if (simplified.Length < 2)
+            {
+                return;
+            }
+
+            var (minX, minY, maxX, maxY) = FreehandGeometry.BoundingBox(simplified);
+            if (maxX - minX < 2 && maxY - minY < 2)
+            {
+                // A near-motionless click still yields >=2 simplified points (the
+                // first/last raw point are always kept), but drawing an
+                // effectively-invisible stroke isn't useful — mirrors Rectangle/
+                // Ellipse's own "too small to bother" guard below.
+                return;
+            }
+
+            AddFreehandAnnotation(simplified.Select(ToWpfPoint).ToList(), _currentColor);
         }
         else if (_activeTool == Tool.Ellipse)
         {
@@ -954,6 +1051,33 @@ public partial class EditorWindow : Window
             });
 
         _annotationPayloads[root] = new ArrowPayload(start, end, color);
+        return root;
+    }
+
+    private FrameworkElement AddFreehandAnnotation(IReadOnlyList<Point> points, System.Drawing.Color color)
+    {
+        var geometryPoints = points.Select(p => new GeometryPoint(p.X, p.Y)).ToArray();
+        var (minX, minY, maxX, maxY) = FreehandGeometry.BoundingBox(geometryPoints);
+        var origin = new Point(minX, minY);
+        double width = Math.Max(maxX - minX, 1);
+        double height = Math.Max(maxY - minY, 1);
+        var localPoints = geometryPoints.Select(p => new GeometryPoint(p.X - minX, p.Y - minY)).ToArray();
+
+        var path = new System.Windows.Shapes.Path
+        {
+            Stroke = ColorBrush(color),
+            StrokeThickness = AnnotationThickness,
+            Fill = System.Windows.Media.Brushes.Transparent,
+            StrokeStartLineCap = System.Windows.Media.PenLineCap.Round,
+            StrokeEndLineCap = System.Windows.Media.PenLineCap.Round,
+            StrokeLineJoin = System.Windows.Media.PenLineJoin.Round,
+            Stretch = System.Windows.Media.Stretch.None,
+            Data = BuildFreehandGeometry(localPoints),
+        };
+
+        var viewbox = new Viewbox { Child = path, Stretch = System.Windows.Media.Stretch.Fill };
+        var root = AddAnnotation(viewbox, width, height, origin);
+        _annotationPayloads[root] = new FreehandPayload(points, color);
         return root;
     }
 

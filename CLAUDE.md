@@ -269,11 +269,27 @@ edges) rather than comparing against one fixed color.
   exists instead of keeping the big overlay up.
 - **`EditorWindow`** — the annotation editor. Tools: Select (rubber-band
   marquee, also supports Shift+click to toggle items in/out of a
-  multi-selection), Rectangle, Ellipse, Arrow, Text, Mosaic. Every annotation is a
+  multi-selection), Rectangle, Ellipse, Arrow, Freehand, Text, Mosaic. Every annotation is a
   live, movable/resizable WPF overlay (never baked into the captured
   `Bitmap`) with its own payload record for cut/copy/paste; the final image
   is only produced by rendering the whole visual tree via
-  `RenderTargetBitmap` at save/copy time. Undo/redo is a pair of
+  `RenderTargetBitmap` at save/copy time. **Freehand** is built on
+  `FreehandGeometry.cs` (a WPF-free pure-math class mirroring
+  `ArrowGeometry.cs`'s pattern for the same UI-thread-free-unit-testing
+  reason): raw MouseMove points are thinned via `Simplify` (drops points
+  closer than `FreehandSimplifyDistance` to the last kept point) then turned
+  into a sequence of quadratic Bezier segments via `Smooth` — each segment's
+  control point is an actual traced point and its start/end are midpoints of
+  adjacent traced points, so by the convex-hull property of quadratic Beziers
+  the curve can never travel outside the triangle formed by 3 consecutive raw
+  points (verified directly in `FreehandGeometryTests.cs` via barycentric
+  point-in-triangle checks, not just asserted by inspection). Unlike Arrow, a
+  freehand stroke's `Path.Data` never depends on thickness (it's baked once
+  from the traced points), so it follows the Text/Stamp `Viewbox{Stretch=Fill}`
+  pattern instead of Arrow's rebuild-on-every-change pattern —
+  recolor/rethickness/restyle are plain property sets, and resizing just
+  proportionally scales the whole traced shape with no custom
+  `onResizeDrag`/snapshot overrides needed. Undo/redo is a pair of
   `Stack<(Action Undo, Action Redo)>` — every add/delete/move/resize/recolor
   pushes both a reversal closure and a matching reapply closure onto the undo
   stack (any new action clears the redo stack); `Undo()`/`Redo()` pop from one
@@ -383,7 +399,8 @@ edges) rather than comparing against one fixed color.
 ## Testing conventions
 
 Pure/testable logic is deliberately extracted into small WPF-free classes
-(`ArrowGeometry`, `PasteCascade`, `AppSettings`/`HotkeyBinding`) specifically
+(`ArrowGeometry`, `FreehandGeometry`, `PasteCascade`, `AppSettings`/
+`HotkeyBinding`) specifically
 so it can be unit tested without a UI thread or an actual Win32 window. When
 adding new geometry/state-machine-like logic, prefer this pattern over
 burying the logic inside a `Window`'s code-behind where it can only be

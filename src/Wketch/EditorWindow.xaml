@@ -25,6 +25,11 @@
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                           Data="M2,18 L18,2 M18,2 L18,9 M18,2 L11,2"/>
                 </ToggleButton>
+                <ToggleButton Name="FreehandToolButton" Click="OnToolButtonClick" ToolTip="フリーハンド">
+                    <Path Width="36" Height="36" Stretch="Uniform" Stroke="Black" StrokeThickness="2" Fill="Transparent"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Data="M2,14 C4,4 6,18 8,8 C10,-2 12,14 14,6 C15,2 16,4 17,6"/>
+                </ToggleButton>
                 <ToggleButton Name="TextToolButton" Click="OnToolButtonClick" ToolTip="文字">
                     <Viewbox Width="36" Height="36" Stretch="Uniform">
                         <TextBlock Text="Aあ" FontWeight="Bold"/>
@@ -94,6 +99,14 @@
                     <Line Name="PreviewLine"
                           Stroke="#FFFD065D"
                           StrokeThickness="4"
+                          IsHitTestVisible="False"
+                          Visibility="Collapsed"/>
+                    <Path Name="PreviewFreehand"
+                          Stroke="#FFFD065D"
+                          StrokeThickness="4"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
                           IsHitTestVisible="False"
                           Visibility="Collapsed"/>
                     <Rectangle Name="SelectionMarquee"
