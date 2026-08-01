@@ -166,7 +166,7 @@ public partial class EditorWindow : Window
         _bitmap = bitmap;
         _fileNamePrefix = fileNamePrefix;
         _saveFolder = saveFolder;
-        _autoSaveFilePath = Path.Combine(saveFolder, $"{fileNamePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        _autoSaveFilePath = CaptureFilePath.Build(saveFolder, fileNamePrefix, DateTime.Now);
         _baseImageSource = ImageUtils.ToBitmapSource(_bitmap);
 
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
