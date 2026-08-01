@@ -425,12 +425,46 @@ edges) rather than comparing against one fixed color.
   to actually produce a frame without the overlay. Any code path that hides
   a window and immediately screen-captures needs this same
   hide-then-wait-then-capture ordering, not just hide-then-capture.
+- **Never let the auto-save decide whether the clipboard gets filled.**
+  `ImageUtils.SetClipboard` used to `File.WriteAllBytes` the auto-save copy
+  *before* calling `Clipboard.SetDataObject`, so any write failure — a
+  user-configured `SaveFolder` on a detached drive, a deleted folder, a
+  window title long enough to blow past `MAX_PATH` — threw before anything
+  reached the clipboard. The user-visible symptom is indistinguishable from
+  "the app did nothing": Ctrl+V pastes whatever was there before. The write
+  now goes through `ImageUtils.TryWritePng` and only contributes the CF_HDROP
+  entry when it actually succeeded, and `CaptureFilePath.Build` caps the
+  title-derived name so the path stays under `MAX_PATH`.
+
+## How a capture reaches a terminal app (WSL / Claude Code)
+
+Worth knowing before "fixing" a paste problem on the Wketch side, because
+most of this chain isn't Wketch's:
+
+- WSLg bridges the Windows clipboard to Wayland, but it normalizes **every**
+  clipboard image down to a single `image/bmp` type — verify with
+  `wl-paste --list-types` from WSL. It does this regardless of what the
+  Windows side offered (the "PNG" format, CF_DIB, 24bpp vs 32bpp all come out
+  as one 32bpp BI_BITFIELDS BMP), so putting richer formats on the clipboard
+  buys nothing for WSL consumers.
+- CF_HDROP does **not** survive that bridge either: a file-drop-only clipboard
+  looks completely empty to `wl-paste` (no `text/plain`, no `text/uri-list`).
+  The CF_HDROP entry is still useful for native Windows apps, just not for
+  anything reading the clipboard from inside WSL.
+- Claude Code's CLI reads images with
+  `wl-paste --type image/png || wl-paste --type image/bmp` (with a
+  `powershell.exe … Clipboard::GetImage` fallback when it detects WSL) and
+  converts a leading `BM` magic to PNG itself, so the BMP-only view is fine.
+- Debug this end-to-end by running those exact `wl-paste` commands from WSL
+  against a live clipboard rather than reasoning about clipboard formats —
+  the Windows-side view and the WSL-side view differ enough that only the
+  latter tells you what a terminal app will actually see.
 
 ## Testing conventions
 
 Pure/testable logic is deliberately extracted into small WPF-free classes
-(`ArrowGeometry`, `FreehandGeometry`, `PasteCascade`, `AppSettings`/
-`HotkeyBinding`) specifically
+(`ArrowGeometry`, `FreehandGeometry`, `PasteCascade`, `CaptureFilePath`,
+`AppSettings`/`HotkeyBinding`) specifically
 so it can be unit tested without a UI thread or an actual Win32 window. When
 adding new geometry/state-machine-like logic, prefer this pattern over
 burying the logic inside a `Window`'s code-behind where it can only be
@@ -441,7 +475,25 @@ The same trick works for *ordering/timing* logic, not just math:
 steps as injected delegates (`Action`, `Action<T>`, `Action<Action,
 TimeSpan>`), so a test can assert the call order and the requested delay
 using plain fakes, with no `Window`, `Dispatcher`, or STA thread involved.
-There's no xunit STA setup in this project — any logic that needs a real
-`Window`/`Dispatcher` instance to run genuinely can't be unit tested here, so
-extracting the orchestration into delegate-taking, WPF-free classes like this
-is the only way to get coverage on it.
+Prefer that over reaching for a real window: it stays the cheapest and least
+flaky way to cover orchestration.
+
+When something genuinely can't be faked, `test/Wketch.Tests/Sta.cs` runs a
+body on a dedicated STA thread (there's no xunit-wide STA harness; tests opt
+in individually). Two things currently need it:
+
+- `ImageUtilsClipboardTests` — OLE clipboard calls only work from an STA
+  apartment. These tests **replace whatever the user has copied**, which is
+  the price of verifying the one thing that matters: that an outside app can
+  read back what Wketch put there (asserted through
+  `System.Windows.Forms.Clipboard.GetImage`, i.e. the exact call PowerShell's
+  `Get-Clipboard -Format Image` makes).
+- `EditorWindowAutoSaveTests` — constructs a real `EditorWindow`, `Show()`s
+  it, and pumps its dispatcher to `DispatcherPriority.ApplicationIdle` so the
+  `Loaded` handler (which is what auto-saves and fills the clipboard) has
+  actually run before asserting. A window does briefly flash on screen.
+
+This needs `<UseWPF>`/`<UseWindowsForms>` in `Wketch.Tests.csproj`; note the
+test project keeps `ImplicitUsings` *enabled*, so new test files touching both
+namespaces need the same explicit aliasing discipline the app project gets
+from having them disabled.
