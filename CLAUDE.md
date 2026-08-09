@@ -190,6 +190,50 @@ actual interactive behavior.
 - `test/Wketch.Tests/` — xunit tests, deliberately `net10.0-windows` (not
   plain `net10.0`) — a project targeting plain `net10.0` cannot
   `ProjectReference` a `net10.0-windows` project; the TFMs must match/nest
+- `scripts/` — local dev helpers (self-signing, deploy-and-run, autostart
+  install); not part of the shipped product
+- `packaging/` — redistributable installer (`Wketch.iss`) and the winget
+  manifests, built by `.github/workflows/release.yml`
+
+## Packaging & release
+
+`git push` a `vX.Y.Z` tag → the release workflow publishes a self-contained
+`win-x64` build, wraps it with Inno Setup, and attaches the installer +
+SHA256 to a GitHub release. The version is derived from the tag alone
+(`-p:Version=`), so nothing in the repo needs bumping first — the `<Version>`
+in `Wketch.csproj` is only the local-build fallback.
+
+Things that took a round of debugging to get right, and will again if changed:
+
+- **`SelfSignWketch` is skipped when `CI=true`.** The `CN=Wketch Local Dev`
+  cert is only trusted on the machine that made it. GitHub's runners *do*
+  ship the Windows SDK, so without that condition the target would happily
+  find `signtool.exe` and stamp a locally-self-signed, publicly-untrusted
+  signature onto the released binary — worse than shipping it unsigned.
+- **Self-contained publish (~171MB expanded, ~51MB installer).** WPF can't be
+  trimmed, so this is the whole cost of not requiring the .NET Desktop
+  Runtime on the user's machine. Switching to framework-dependent would cut
+  it to a few MB but needs either a runtime bootstrapper in the installer or
+  a winget `PackageDependencies` entry, both of which fail in ways that look
+  like "the tray icon just never appears".
+- **`ISCC.exe` is not on PATH and its location varies** — `C:\Program Files
+  (x86)\Inno Setup 6\` when installed machine-wide (chocolatey, GitHub
+  runners) but `%LOCALAPPDATA%\Programs\Inno Setup 6\` when installed by
+  `winget install JRSoftware.InnoSetup`. The workflow probes both.
+- **The Inno `AppId` GUID is the package's permanent identity.** winget's
+  `ProductCode` is `{that-guid}_is1` (Inno's uninstall registry key name),
+  which is how `winget list`/`winget upgrade` recognise an installed copy.
+  Changing the GUID orphans every existing install.
+- **`AppVerName` is set explicitly** because Inno otherwise builds the
+  "Apps & features" display name from the *installer's* language, giving
+  `Wketch バージョン 0.1.0` on a Japanese system.
+- Verify installer changes end-to-end locally rather than by pushing a tag:
+  `ISCC.exe /DAppVersion=x.y.z packaging\Wketch.iss`, then
+  `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=<scratch> /TASKS=` to install
+  somewhere disposable without disturbing the real install, and
+  `unins000.exe /VERYSILENT` to roll it back. `winget validate --manifest
+  <dir>` checks the manifests offline (placeholders substituted) with no
+  network round-trip and no PR.
 
 ## App icon
 

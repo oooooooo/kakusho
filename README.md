@@ -13,6 +13,19 @@ annotation, built as a system-tray WPF app.
 - Captured/edited image is copied to the clipboard as PNG
 - `Ctrl+S` or `Ctrl+E` to save to a file
 
+## Install
+
+Grab `Wketch-<version>-x64-setup.exe` from the
+[Releases](https://github.com/oooooooo/wketch/releases) page. It's a per-user
+install (no admin prompt), registers Wketch to start at sign-in, and bundles
+the .NET runtime, so nothing else is needed.
+
+The installer is not yet signed with a certificate from a trusted CA, so
+SmartScreen will warn on first run — "詳細情報" → "実行" to proceed.
+
+`packaging/winget/` holds the manifests for publishing to
+`winget install oooooooo.Wketch`; see the README there for the submission flow.
+
 ## Project layout
 
 - `Wketch.slnx` — solution file
@@ -56,7 +69,10 @@ Then launch `Wketch.exe` again. See the "Self-signing as a partial
 workaround" section in `CLAUDE.md` for the one-time prerequisite setup and
 more background.
 
-## Autostart (keep it resident across logons)
+## Autostart from a local build
+
+The released installer already registers autostart, so this section is only
+for running a build of your own.
 
 Wketch is a windowless tray app, but a process started from a shell is still
 a child of that shell — launching it from Windows Terminal (or from WSL via
@@ -216,3 +232,15 @@ the classic bitmap formats falls back to the flattened bitmap; and apps that
 paste an image by its file path (e.g. a terminal pasting into Claude Code's
 CLI, the same way pasting a Win+Shift+S snip does) get the CF_HDROP entry,
 which points at the same auto-saved file described above.
+
+## Releasing
+
+Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`: it publishes a
+self-contained `win-x64` build, packages it with Inno Setup
+(`packaging/Wketch.iss`), and attaches the installer plus its SHA256 to a new
+GitHub release. Version numbers come from the tag — nothing needs bumping in
+the repo first.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

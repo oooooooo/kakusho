@@ -13,6 +13,18 @@
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <LangVersion>latest</LangVersion>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
+
+    <!--
+      Release builds override Version from the git tag (see
+      .github/workflows/release.yml); this is the fallback for local builds.
+      The rest is what shows up in the exe's file properties and in the
+      "Apps & features" entry the Inno installer creates.
+    -->
+    <Version>0.1.0</Version>
+    <Product>Wketch</Product>
+    <Authors>oooooooo</Authors>
+    <Company>oooooooo</Company>
+    <Copyright>Copyright (c) 2026 oooooooo</Copyright>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,7 +37,12 @@
     (see CLAUDE.md's "Self-signing as a partial workaround"); until that's
     done this just warns instead of failing the build.
   -->
-  <Target Name="SelfSignWketch" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+  <!--
+    Excluded on CI: the self-signed "Wketch Local Dev" cert is only trusted on
+    the machine that created it, so stamping it onto a binary that gets
+    published to users would be worse than shipping an unsigned one.
+  -->
+  <Target Name="SelfSignWketch" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT' AND '$(CI)' != 'true'">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\scripts\Sign-Wketch.ps1&quot; -ExePath &quot;$(TargetDir)$(TargetName).exe&quot;"
           ContinueOnError="WarnAndContinue" />
   </Target>

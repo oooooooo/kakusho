@@ -1,0 +1,84 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve version from tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # Self-contained so the installer never has to bootstrap the .NET Desktop
+      # Runtime on the user's machine. It costs ~150MB on disk, but WPF can't be
+      # trimmed and a missing-runtime failure would surface as a tray app that
+      # simply never appears.
+      - name: Publish
+        shell: pwsh
+        run: >
+          dotnet publish src/Wketch/Wketch.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:Version=${{ steps.version.outputs.version }}
+          -o publish
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          # ISCC isn't on PATH, and where it lands depends on whether the
+          # runner image ships it or choco has to install it below.
+          $candidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe not found after installing Inno Setup" }
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" packaging\Wketch.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      # winget manifests pin the installer by hash, so publishing it alongside
+      # the binary is what makes the manifest reviewable without re-downloading.
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $installer = "dist\Wketch-${{ steps.version.outputs.version }}-x64-setup.exe"
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash
+          "$hash  $(Split-Path $installer -Leaf)" | Out-File dist\SHA256SUMS.txt -Encoding ascii
+          Write-Host "SHA256: $hash"
+
+      # --notes carries the tagged commit's subject: this repo releases from
+      # direct pushes to main, so --generate-notes alone would produce nothing
+      # but a compare link.
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $subject = git log -1 --pretty=%s "${{ github.sha }}"
+          gh release create "${{ github.ref_name }}" `
+            "dist\Wketch-${{ steps.version.outputs.version }}-x64-setup.exe" `
+            dist\SHA256SUMS.txt `
+            --title "Wketch ${{ steps.version.outputs.version }}" `
+            --notes "$subject" `
+            --generate-notes
