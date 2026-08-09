@@ -56,6 +56,33 @@ Then launch `Wketch.exe` again. See the "Self-signing as a partial
 workaround" section in `CLAUDE.md` for the one-time prerequisite setup and
 more background.
 
+## Autostart (keep it resident across logons)
+
+Wketch is a windowless tray app, but a process started from a shell is still
+a child of that shell — launching it from Windows Terminal (or from WSL via
+interop) means it dies when that terminal closes. To have it start at logon
+and stay up on its own:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\Install-Wketch.ps1
+```
+
+This copies the build output into `%LOCALAPPDATA%\Programs\Wketch` and puts a
+shortcut to it in the current user's Startup folder (no elevation needed —
+both locations are per-user). It installs a *copy* rather than pointing the
+shortcut at the build folder on purpose: a running instance locks
+`Wketch.exe`, which would break the next `dotnet build`. Pass
+`-BuildOutput <dir>` if your build output isn't at the default
+`C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows`.
+
+Re-run the same command to update the installed copy after a rebuild, or
+`-Uninstall` to stop it, remove the shortcut, and delete the install folder.
+
+Note that the installed copy and a dev build can run at the same time; the
+second one to start will fail to register the global hotkeys (it shows a tray
+balloon saying so). Exit the installed instance from its tray icon while
+working on the app, or run `-Uninstall`.
+
 ## Usage
 
 | Action | Shortcut / control |
