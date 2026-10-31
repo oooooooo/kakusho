@@ -5,6 +5,10 @@ using ExitEventArgs = System.Windows.ExitEventArgs;
 using DispatcherUnhandledExceptionEventArgs = System.Windows.Threading.DispatcherUnhandledExceptionEventArgs;
 using NotifyIcon = System.Windows.Forms.NotifyIcon;
 using ToolTipIcon = System.Windows.Forms.ToolTipIcon;
+using MessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxImage = System.Windows.MessageBoxImage;
+using Mutex = System.Threading.Mutex;
 
 namespace Kakusho;
 
@@ -14,11 +18,34 @@ public partial class App : Application
     private NotifyIcon? _trayIcon;
     private CaptureController? _captureController;
 
+    // Per-session (the "Local\" namespace), so each signed-in user gets their own
+    // instance. Held in a field for the app's lifetime: a mutex that gets garbage
+    // collected is released, and the next launch would no longer see it.
+    private const string SingleInstanceMutexName = @"Local\Kakusho-SingleInstance-aa70d83a-e505-408d-961b-d6839cca425c";
+    private Mutex? _singleInstanceMutex;
+
     public HotkeyCoordinator? HotkeyCoordinator { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // A second instance can't register the global hotkeys the first one already
+        // owns, so it would only add a second, confusingly inert tray icon whose
+        // settings changes never take effect.
+        _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+        if (!createdNew)
+        {
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+            MessageBox.Show(
+                "Kakusho はすでに起動しています。タスクトレイのアイコンから操作してください。",
+                "Kakusho",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
 
         // Keep running in the tray even when no capture/editor window is open.
         ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
@@ -66,6 +93,11 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _hotkeys?.Dispose();
+        if (_singleInstanceMutex is not null)
+        {
+            _singleInstanceMutex.ReleaseMutex();
+            _singleInstanceMutex.Dispose();
+        }
         if (_trayIcon is not null)
         {
             _trayIcon.Visible = false;
