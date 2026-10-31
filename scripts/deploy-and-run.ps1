@@ -21,7 +21,7 @@ and report a false success.
 $ErrorActionPreference = "Stop"
 
 $distro = "Ubuntu-22.04"
-$repoRoot = "\\wsl.localhost\$distro\home\oooooooo\work\wketch"
+$repoRoot = "\\wsl.localhost\$distro\home\oooooooo\work\kakusho"
 $localRoot = "C:\kakusho-local"
 $exePath = "$localRoot\src\Kakusho\bin\Debug\net10.0-windows\Kakusho.exe"
 
