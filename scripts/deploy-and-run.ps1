@@ -26,13 +26,26 @@ $localRoot = "C:\kakusho-local"
 $exePath = "$localRoot\src\Kakusho\bin\Debug\net10.0-windows\Kakusho.exe"
 
 Write-Host "1. プロセスの終了と同期を開始..."
-Stop-Process -Name Kakusho -Force -ErrorAction SilentlyContinue
+# Every instance, including the resident one Install-Kakusho.ps1 put under
+# %LOCALAPPDATA%: whichever process registered the global hotkeys first keeps
+# them, so leaving the resident copy running would make the hotkey launch the
+# old build instead of the one about to be tested.
+Get-Process Kakusho -ErrorAction SilentlyContinue |
+    Stop-Process -Force -PassThru |
+    Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
 
-robocopy "$repoRoot\src" "$localRoot\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS /R:1 /W:1
-robocopy "$repoRoot\test" "$localRoot\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS /R:1 /W:1
-robocopy "$repoRoot\scripts" "$localRoot\scripts" /MIR /NFL /NDL /NJH /NJS /R:1 /W:1
+# robocopy exit codes 0-7 mean success; 8+ means the mirror is incomplete, and
+# building it anyway would launch a stale exe while reporting success.
+function Sync-Folder {
+    robocopy @args /NFL /NDL /NJH /NJS /R:1 /W:1
+    if ($LASTEXITCODE -ge 8) { throw "robocopy $($args[0]) failed with exit code $LASTEXITCODE" }
+}
+
+Sync-Folder "$repoRoot\src" "$localRoot\src" /MIR /XD bin obj
+Sync-Folder "$repoRoot\test" "$localRoot\test" /MIR /XD bin obj
+Sync-Folder "$repoRoot\scripts" "$localRoot\scripts" /MIR
 # The solution file sits at the repo root, outside the mirrored folders above.
-robocopy "$repoRoot" "$localRoot" Kakusho.slnx /NFL /NDL /NJH /NJS /R:1 /W:1
+Sync-Folder "$repoRoot" "$localRoot" Kakusho.slnx
 
 Write-Host "2. ビルドと署名を実行中..."
 # dotnet build (内部的に Sign-Kakusho.ps1 が AfterTargets="Build" で走る)

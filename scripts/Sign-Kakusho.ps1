@@ -100,7 +100,11 @@ if (-not (Test-Path $ExePath)) {
     throw "Executable not found at $ExePath. Build the app first."
 }
 
+# Native commands don't trip $ErrorActionPreference; without these checks a
+# failed sign/verify would still end with "Done" and look like success.
 & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint /s My /tr http://timestamp.digicert.com /td SHA256 $ExePath
+if ($LASTEXITCODE -ne 0) { throw "signtool sign failed with exit code $LASTEXITCODE" }
 & $signtool verify /pa $ExePath
+if ($LASTEXITCODE -ne 0) { throw "signtool verify failed with exit code $LASTEXITCODE" }
 
 Write-Host "== Done =="
