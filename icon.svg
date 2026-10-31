@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Capture frame: four corner brackets marking the selected region. -->
+  <path d="M3 10V3h7M22 3h7v7M29 22v7h-7M10 29H3v-7" fill="none" stroke="#2F6FE4" stroke-width="3.5" stroke-linecap="square"/>
+  <!--
+    White pencil drawn pointing straight down, then rotated onto the diagonal.
+    Its length and offset are chosen so the gap between the eraser's corners
+    and the top-right bracket equals the gap between the lead tip and the
+    bottom-left bracket (2 units, i.e. 1px at 16px tray size). The grey
+    outline keeps the white body visible on a light taskbar.
+  -->
+  <g transform="rotate(45 16 16)">
+    <rect x="13.5" y="5.42" width="5" height="2.67" rx=".8" fill="#F48FB1"/>
+    <rect x="13.5" y="7.79" width="5" height="1.5" fill="#B8C0CC"/>
+    <rect x="13.5" y="9.29" width="5" height="14.28" fill="#FFFFFF"/>
+    <rect x="15.25" y="9.29" width="1.5" height="14.28" fill="#E4E8EF"/>
+    <polygon points="13.5,23.58 18.5,23.58 16,29.08" fill="#F6D7A7"/>
+    <polygon points="15,26.88 17,26.88 16,29.08" fill="#3A3A3A"/>
+    <path d="M13.5 6.22Q13.5 5.42 14.3 5.42H17.7Q18.5 5.42 18.5 6.22V23.58L16 29.08L13.5 23.58Z" fill="none" stroke="#6B7486" stroke-width="0.9" stroke-linejoin="round"/>
+  </g>
+</svg>

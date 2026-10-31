@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Kakusho</RootNamespace>
+    <AssemblyName>Kakusho</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
+    <LangVersion>latest</LangVersion>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+
+    <!--
+      Release builds override Version from the git tag (see
+      .github/workflows/release.yml); this is the fallback for local builds.
+      The rest is what shows up in the exe's file properties and in the
+      "Apps & features" entry the Inno installer creates.
+    -->
+    <Version>0.1.0</Version>
+    <Product>Kakusho</Product>
+    <Authors>oooooooo</Authors>
+    <Company>oooooooo</Company>
+    <Copyright>Copyright (c) 2026 oooooooo</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="icon.ico" />
+  </ItemGroup>
+
+  <!--
+    Best-effort self-sign so a freshly-built exe is more likely to survive
+    Smart App Control. Non-fatal: needs a one-time elevated setup run first
+    (see CLAUDE.md's "Self-signing as a partial workaround"); until that's
+    done this just warns instead of failing the build.
+  -->
+  <!--
+    Excluded on CI: the self-signed "Wketch Local Dev" cert is only trusted on
+    the machine that created it, so stamping it onto a binary that gets
+    published to users would be worse than shipping an unsigned one.
+  -->
+  <Target Name="SelfSignKakusho" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT' AND '$(CI)' != 'true'">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\scripts\Sign-Kakusho.ps1&quot; -ExePath &quot;$(TargetDir)$(TargetName).exe&quot;"
+          ContinueOnError="WarnAndContinue" />
+  </Target>
+
+</Project>

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Development notes for working on Wketch with Claude Code. For what the app
+Development notes for working on Kakusho with Claude Code. For what the app
 does and how to use it, see `README.md` — this file is about *building* it:
 environment quirks, architecture, and hard-won gotchas from the initial
 development session that aren't discoverable by reading the code alone.
@@ -8,7 +8,7 @@ development session that aren't discoverable by reading the code alone.
 ## Environment: WSL source, Windows build
 
 This repo's canonical, git-tracked copy lives here in WSL
-(`/home/<user>/work/wketch`). The app is WPF (`net10.0-windows`), so it can
+(`/home/<user>/work/kakusho`). The app is WPF (`net10.0-windows`), so it can
 only be **built, run, and tested on Windows** — never inside WSL/Linux itself.
 
 `dotnet` (SDK, not just runtime) must be installed on the **Windows side**,
@@ -29,7 +29,7 @@ works fine for `dotnet build`. But this session hit **Windows Smart App
 Control** repeatedly blocking *execution* of the freshly-rebuilt, unsigned
 binary — first only `dotnet test` (its xunit test host loads the test DLL via
 reflection, which Smart App Control treats with more suspicion than a plain
-EXE launch), then eventually the main `Wketch.exe` itself, crashing with:
+EXE launch), then eventually the main `Kakusho.exe` itself, crashing with:
 
 ```
 Application Error / .NET Runtime: "The process was terminated due to an
@@ -44,15 +44,15 @@ powershell.exe -NoProfile -Command 'Get-WinEvent -FilterHashtable @{LogName="Mic
 ```
 
 **Workaround that has worked reliably**: mirror `src/` and `test/` to a local
-Windows path (`C:\wketch-local` in this session) before every build, and
+Windows path (`C:\kakusho-local` in this session) before every build, and
 build/run/test from *there* instead of the UNC path:
 
 ```powershell
-robocopy "\\wsl.localhost\<distro>\path\to\wketch\src" "C:\wketch-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS
-robocopy "\\wsl.localhost\<distro>\path\to\wketch\test" "C:\wketch-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS
+robocopy "\\wsl.localhost\<distro>\path\to\kakusho\src" "C:\kakusho-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS
+robocopy "\\wsl.localhost\<distro>\path\to\kakusho\test" "C:\kakusho-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS
 ```
 
-`C:\wketch-local` is a disposable build mirror, not tracked by git — don't
+`C:\kakusho-local` is a disposable build mirror, not tracked by git — don't
 edit files there directly; always edit the WSL copy and re-sync. This isn't a
 100% guarantee (local-path execution got blocked once too during this
 session), but it's meaningfully more reliable than the UNC path. If Smart App
@@ -61,8 +61,8 @@ assuming it's a real bug — don't waste time debugging code that isn't broken.
 
 **Relocating the build to yet another folder does not help.** This was
 tested directly: copying the exact same freshly-built exe from
-`C:\wketch-local` to a brand-new folder under the user's own profile
-(`C:\Users\<user>\wketch-run`) still got blocked, identically. The block
+`C:\kakusho-local` to a brand-new folder under the user's own profile
+(`C:\Users\<user>\kakusho-run`) still got blocked, identically. The block
 appears to be tied to the *binary's hash/reputation* (a new, unsigned build
 every time looks like a brand-new unknown file to Smart App Control),
 not to where it sits on disk. Retrying the same launch a few times, or
@@ -79,16 +79,16 @@ without the user explicitly asking for it.
 
 ### Self-signing as a partial workaround (automated on every build)
 
-If the mirror-to-`C:\wketch-local` workaround above isn't enough and
-`Wketch.exe` is still getting blocked, self-signing the exe with a locally
+If the mirror-to-`C:\kakusho-local` workaround above isn't enough and
+`Kakusho.exe` is still getting blocked, self-signing the exe with a locally
 trusted (self-signed) code-signing certificate is worth trying — it resolved
 the block in one session. There's no guarantee it will work every time: SAC's
 decision leans heavily on Microsoft's own cloud reputation lookups, not just
 local Authenticode trust, so this is a "worth trying," not a known fix.
 
-`scripts/Sign-Wketch.ps1` (git-tracked; mirrored to `C:\wketch-local\scripts`
+`scripts/Sign-Kakusho.ps1` (git-tracked; mirrored to `C:\kakusho-local\scripts`
 by the same robocopy step that mirrors `src`/`test` — see Standard commands
-below) handles this and is wired into `Wketch.csproj` as an
+below) handles this and is wired into `Kakusho.csproj` as an
 `AfterTargets="Build"` MSBuild target, so **every `dotnet build` signs the
 output automatically** — no separate manual step once setup below is done.
 `ContinueOnError="WarnAndContinue"` means a signing failure only warns, it
@@ -119,14 +119,14 @@ required before the automatic signing can actually succeed:
 
    ```powershell
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-   C:\wketch-local\scripts\Sign-Wketch.ps1
+   C:\kakusho-local\scripts\Sign-Kakusho.ps1
    ```
 
 After that one-time setup, every subsequent `dotnet build` (including the
 non-elevated ones run via `powershell.exe` from WSL) signs the fresh exe
 automatically as part of the build — no admin prompt, since the trust
 registration is already done. If setup hasn't been run yet, the build still
-succeeds; check its output for a warning from `SelfSignWketch` telling you to
+succeeds; check its output for a warning from `SelfSignKakusho` telling you to
 do the elevated run.
 
 Launch and check as usual (see Standard commands below). If it's still
@@ -143,7 +143,7 @@ registration was already in place from an earlier session:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-C:\wketch-local\scripts\Sign-Wketch.ps1
+C:\kakusho-local\scripts\Sign-Kakusho.ps1
 ```
 
 This is the go-to first move when a launch gets blocked, before falling back
@@ -155,11 +155,11 @@ Always stop any running instance first (an open process locks the exe/dll for
 the next build):
 
 ```bash
-powershell.exe -NoProfile -Command 'Stop-Process -Name Wketch -Force -ErrorAction SilentlyContinue; robocopy "\\wsl.localhost\<distro>\...\src" "C:\wketch-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\test" "C:\wketch-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\scripts" "C:\wketch-local\scripts" /MIR /NFL /NDL /NJH /NJS; dotnet build "C:\wketch-local\Wketch.slnx"'
+powershell.exe -NoProfile -Command 'Stop-Process -Name Kakusho -Force -ErrorAction SilentlyContinue; robocopy "\\wsl.localhost\<distro>\...\src" "C:\kakusho-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\test" "C:\kakusho-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\scripts" "C:\kakusho-local\scripts" /MIR /NFL /NDL /NJH /NJS; dotnet build "C:\kakusho-local\Kakusho.slnx"'
 
-powershell.exe -NoProfile -Command 'dotnet test "C:\wketch-local\test\Wketch.Tests\Wketch.Tests.csproj"'
+powershell.exe -NoProfile -Command 'dotnet test "C:\kakusho-local\test\Kakusho.Tests\Kakusho.Tests.csproj"'
 
-powershell.exe -NoProfile -Command 'Start-Process "C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows\Wketch.exe"; Start-Sleep -Seconds 2; Get-Process Wketch -ErrorAction SilentlyContinue | Select-Object Id, Responding, HasExited'
+powershell.exe -NoProfile -Command 'Start-Process "C:\kakusho-local\src\Kakusho\bin\Debug\net10.0-windows\Kakusho.exe"; Start-Sleep -Seconds 2; Get-Process Kakusho -ErrorAction SilentlyContinue | Select-Object Id, Responding, HasExited'
 ```
 
 Use single-quotes for the outer bash command and double-quotes inside the
@@ -168,7 +168,7 @@ leading `\\` otherwise and silently produce a broken single-backslash path.
 
 **Confirm the exact `\\wsl.localhost\<distro>` name before running robocopy**
 — don't guess it (e.g. assuming plain `Ubuntu` when the distro is actually
-`Ubuntu-22.04`). Get it from WSL with `wslpath -w /home/<user>/work/wketch`.
+`Ubuntu-22.04`). Get it from WSL with `wslpath -w /home/<user>/work/kakusho`.
 A wrong distro name doesn't fail fast: robocopy treats the UNC path as
 "temporarily inaccessible" and silently retries for 30 seconds *per attempt,
 indefinitely*, burning several minutes before anyone notices nothing is
@@ -184,15 +184,15 @@ actual interactive behavior.
 
 ## Project layout
 
-- `Wketch.slnx` — solution (the `.slnx` XML format, not classic `.sln` — this
+- `Kakusho.slnx` — solution (the `.slnx` XML format, not classic `.sln` — this
   is what `dotnet new sln` produces by default on the SDK version used here)
-- `src/Wketch/` — the WPF app
-- `test/Wketch.Tests/` — xunit tests, deliberately `net10.0-windows` (not
+- `src/Kakusho/` — the WPF app
+- `test/Kakusho.Tests/` — xunit tests, deliberately `net10.0-windows` (not
   plain `net10.0`) — a project targeting plain `net10.0` cannot
   `ProjectReference` a `net10.0-windows` project; the TFMs must match/nest
 - `scripts/` — local dev helpers (self-signing, deploy-and-run, autostart
   install); not part of the shipped product
-- `packaging/` — redistributable installer (`Wketch.iss`) and the winget
+- `packaging/` — redistributable installer (`Kakusho.iss`) and the winget
   manifests, built by `.github/workflows/release.yml`
 
 ## Packaging & release
@@ -201,11 +201,11 @@ actual interactive behavior.
 `win-x64` build, wraps it with Inno Setup, and attaches the installer +
 SHA256 to a GitHub release. The version is derived from the tag alone
 (`-p:Version=`), so nothing in the repo needs bumping first — the `<Version>`
-in `Wketch.csproj` is only the local-build fallback.
+in `Kakusho.csproj` is only the local-build fallback.
 
 Things that took a round of debugging to get right, and will again if changed:
 
-- **`SelfSignWketch` is skipped when `CI=true`.** The `CN=Wketch Local Dev`
+- **`SelfSignKakusho` is skipped when `CI=true`.** The `CN=Wketch Local Dev`
   cert is only trusted on the machine that made it. GitHub's runners *do*
   ship the Windows SDK, so without that condition the target would happily
   find `signtool.exe` and stamp a locally-self-signed, publicly-untrusted
@@ -226,9 +226,9 @@ Things that took a round of debugging to get right, and will again if changed:
   Changing the GUID orphans every existing install.
 - **`AppVerName` is set explicitly** because Inno otherwise builds the
   "Apps & features" display name from the *installer's* language, giving
-  `Wketch バージョン 0.1.0` on a Japanese system.
+  `Kakusho バージョン 0.1.0` on a Japanese system.
 - Verify installer changes end-to-end locally rather than by pushing a tag:
-  `ISCC.exe /DAppVersion=x.y.z packaging\Wketch.iss`, then
+  `ISCC.exe /DAppVersion=x.y.z packaging\Kakusho.iss`, then
   `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=<scratch> /TASKS=` to install
   somewhere disposable without disturbing the real install, and
   `unins000.exe /VERYSILENT` to roll it back. `winget validate --manifest
@@ -237,25 +237,49 @@ Things that took a round of debugging to get right, and will again if changed:
 
 ## App icon
 
-`icon.png` (repo root) is the source asset: a 2×2 grid of glossy tool tiles
-(capture/mosaic/text/arrow) with a transparent background. `src/Wketch/icon.ico`
-is generated from it (multi-size: 256/128/64/48/32/16) and wired up via
-`<ApplicationIcon>icon.ico</ApplicationIcon>` in `Wketch.csproj`, plus
+`icon.svg` (repo root) is the source asset: blue corner brackets (the capture
+frame) with a slim white pencil laid across the diagonal, on a 32×32 grid.
+It was designed for the 16px tray size first — only two elements, strokes at
+least 1px wide at 16px — because the previous 2×2 grid of detailed tool tiles
+was unreadable in the tray. Keep it that simple if it ever changes. The
+pencil's grey outline is what keeps a white body visible on a light taskbar;
+dropping it makes the pencil vanish there, leaving only the eraser and tip.
+
+`icon.png` (1024px) and `src/Kakusho/icon.ico` are both rendered from
+`icon.svg`. The `.ico` holds 256/128/64/48/32/24/20/16 — 20 and 24 are the
+tray sizes at 125%/150% display scaling, and rendering each size straight
+from the vector beats letting Windows downscale a larger frame. One way to
+regenerate them (any SVG rasterizer works; this uses `cairosvg` in a
+throwaway venv):
+
+```python
+import io, cairosvg
+from PIL import Image
+data = open("icon.svg", "rb").read()
+render = lambda px: Image.open(io.BytesIO(cairosvg.svg2png(
+    bytestring=data, output_width=px, output_height=px))).convert("RGBA")
+render(1024).save("icon.png")
+sizes = [256, 128, 64, 48, 32, 24, 20, 16]
+imgs = [render(s) for s in sizes]
+imgs[0].save("src/Kakusho/icon.ico", format="ICO",
+             sizes=[(s, s) for s in sizes], append_images=imgs[1:])
+```
+
+The pencil's length and offset are computed, not eyeballed: the gap between
+the eraser's corners and the top-right bracket must equal the gap between
+the lead tip and the bottom-left bracket. Centering the pencil's *length*
+isn't enough — the flat eraser end reaches the bracket arms with its corners
+while the pointed tip doesn't, so a length-centered pencil still looks
+pushed into the top-right corner.
+
+The icon is wired up via
+`<ApplicationIcon>icon.ico</ApplicationIcon>` in `Kakusho.csproj`, plus
 `<Resource Include="icon.ico" />` so `Icon="icon.ico"` also works from XAML
 (set on `EditorWindow`/`SettingsWindow` — the two windows that actually show
 up in the taskbar/Alt-Tab; `SelectionOverlayWindow`/`CountdownWindow` have
 `ShowInTaskbar="False"` so it doesn't matter for them). The tray `NotifyIcon`
 reuses the same embedded icon at runtime instead of a separate copy (see
 `TrayIconFactory` below).
-
-If `icon.png` ever needs regenerating from a new source image that (like the
-original) has an opaque page-background behind translucent tiles rather than
-a flat color: a plain white/color chroma-key won't work cleanly. What worked
-here was fitting a smooth per-channel background model (a bilinear
-`a + b·x + c·y + d·xy` least-squares fit) from a ~15–20px border strip
-guaranteed to be pure background, then keying out any pixel close to that
-*predicted* background color (with a soft threshold ramp for anti-aliased
-edges) rather than comparing against one fixed color.
 
 ## Architecture
 
@@ -272,7 +296,7 @@ edges) rather than comparing against one fixed color.
   "try new binding, roll back to the old one if registration fails" logic so a
   failed reassignment never silently leaves a shortcut dead.
 - **`AppSettings`** / **`HotkeyBinding`** — JSON settings at
-  `%APPDATA%\Wketch\settings.json`, including `SaveFolder` (defaults to the
+  `%APPDATA%\Kakusho\settings.json`, including `SaveFolder` (defaults to the
   user's Documents folder). `LoadFrom`/`SaveTo` take an explicit path (the
   parameterless `Load`/`Save` just call those with the real path) so tests
   can round-trip through a temp file instead of the user's real config. A
@@ -288,7 +312,7 @@ edges) rather than comparing against one fixed color.
   (must include a modifier; bare keys are rejected to avoid a global hotkey
   firing on every keystroke system-wide).
 - **`CaptureController`** — orchestrates one capture: grab the foreground
-  window's title (for the suggested filename — must run *before* any Wketch
+  window's title (for the suggested filename — must run *before* any Kakusho
   window steals foreground/title), snapshot the whole virtual screen, show
   `SelectionOverlayWindow`, react to its completion event. Passes
   `AppSettings.SaveFolder` through to the new `EditorWindow` so it knows
@@ -441,7 +465,7 @@ edges) rather than comparing against one fixed color.
   click-through window can still visually sit in front of popups the app
   underneath opens (e.g. a Chrome dropdown) — hit-testing and rendering order
   are separate concerns, and fixing one doesn't fix the other. If the user
-  needs to fully interact with another app while a Wketch window is "active"
+  needs to fully interact with another app while a Kakusho window is "active"
   (e.g. during the delayed-capture countdown), hide the interfering window
   outright rather than trying to make a full-screen overlay click-through.
 - **`WS_EX_LAYERED` is unnecessary for plain click-through** and can behave
@@ -482,8 +506,8 @@ edges) rather than comparing against one fixed color.
 
 ## How a capture reaches a terminal app (WSL / Claude Code)
 
-Worth knowing before "fixing" a paste problem on the Wketch side, because
-most of this chain isn't Wketch's:
+Worth knowing before "fixing" a paste problem on the Kakusho side, because
+most of this chain isn't Kakusho's:
 
 - WSLg bridges the Windows clipboard to Wayland, but it normalizes **every**
   clipboard image down to a single `image/bmp` type — verify with
@@ -522,14 +546,14 @@ using plain fakes, with no `Window`, `Dispatcher`, or STA thread involved.
 Prefer that over reaching for a real window: it stays the cheapest and least
 flaky way to cover orchestration.
 
-When something genuinely can't be faked, `test/Wketch.Tests/Sta.cs` runs a
+When something genuinely can't be faked, `test/Kakusho.Tests/Sta.cs` runs a
 body on a dedicated STA thread (there's no xunit-wide STA harness; tests opt
 in individually). Two things currently need it:
 
 - `ImageUtilsClipboardTests` — OLE clipboard calls only work from an STA
   apartment. These tests **replace whatever the user has copied**, which is
   the price of verifying the one thing that matters: that an outside app can
-  read back what Wketch put there (asserted through
+  read back what Kakusho put there (asserted through
   `System.Windows.Forms.Clipboard.GetImage`, i.e. the exact call PowerShell's
   `Get-Clipboard -Format Image` makes).
 - `EditorWindowAutoSaveTests` — constructs a real `EditorWindow`, `Show()`s
@@ -537,7 +561,7 @@ in individually). Two things currently need it:
   `Loaded` handler (which is what auto-saves and fills the clipboard) has
   actually run before asserting. A window does briefly flash on screen.
 
-This needs `<UseWPF>`/`<UseWindowsForms>` in `Wketch.Tests.csproj`; note the
+This needs `<UseWPF>`/`<UseWindowsForms>` in `Kakusho.Tests.csproj`; note the
 test project keeps `ImplicitUsings` *enabled*, so new test files touching both
 namespaces need the same explicit aliasing discipline the app project gets
 from having them disabled.

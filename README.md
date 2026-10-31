@@ -1,4 +1,4 @@
-# Wketch
+# Kakusho
 
 A Windows port of Mac's Skitch — quick screenshots with lightweight
 annotation, built as a system-tray WPF app.
@@ -15,22 +15,22 @@ annotation, built as a system-tray WPF app.
 
 ## Install
 
-Grab `Wketch-<version>-x64-setup.exe` from the
-[Releases](https://github.com/oooooooo/wketch/releases) page. It's a per-user
-install (no admin prompt), registers Wketch to start at sign-in, and bundles
+Grab `Kakusho-<version>-x64-setup.exe` from the
+[Releases](https://github.com/oooooooo/kakusho/releases) page. It's a per-user
+install (no admin prompt), registers Kakusho to start at sign-in, and bundles
 the .NET runtime, so nothing else is needed.
 
 The installer is not yet signed with a certificate from a trusted CA, so
 SmartScreen will warn on first run — "詳細情報" → "実行" to proceed.
 
 `packaging/winget/` holds the manifests for publishing to
-`winget install oooooooo.Wketch`; see the README there for the submission flow.
+`winget install oooooooo.Kakusho`; see the README there for the submission flow.
 
 ## Project layout
 
-- `Wketch.slnx` — solution file
-- `src/Wketch/` — WPF app (`net10.0-windows`)
-- `test/Wketch.Tests/` — xunit tests (arrow annotation geometry, paste-cascade offsets, hotkey settings)
+- `Kakusho.slnx` — solution file
+- `src/Kakusho/` — WPF app (`net10.0-windows`)
+- `test/Kakusho.Tests/` — xunit tests (arrow annotation geometry, paste-cascade offsets, hotkey settings)
 
 ## Build & run
 
@@ -40,32 +40,32 @@ from WSL, the repo is reachable from Windows over its UNC path and builds/runs
 fine directly from there:
 
 ```powershell
-dotnet build "\\wsl.localhost\<distro>\path\to\wketch\Wketch.slnx"
-dotnet run --project "\\wsl.localhost\<distro>\path\to\wketch\src\Wketch\Wketch.csproj"
+dotnet build "\\wsl.localhost\<distro>\path\to\kakusho\Kakusho.slnx"
+dotnet run --project "\\wsl.localhost\<distro>\path\to\kakusho\src\Kakusho\Kakusho.csproj"
 ```
 
 Or, from a plain Windows checkout:
 
 ```powershell
-cd path\to\wketch
-dotnet build Wketch.slnx
-dotnet run --project src\Wketch\Wketch.csproj
+cd path\to\kakusho
+dotnet build Kakusho.slnx
+dotnet run --project src\Kakusho\Kakusho.csproj
 ```
 
 The app has no main window — it starts directly in the system tray.
 
-If Windows Smart App Control blocks `Wketch.exe` from launching (even a
+If Windows Smart App Control blocks `Kakusho.exe` from launching (even a
 signed build — the block can happen regardless, see `CLAUDE.md`), the fix
 that has worked in practice is re-running the self-signing script once from
 an **elevated** PowerShell window:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-C:\wketch-local\scripts\Sign-Wketch.ps1
+C:\kakusho-local\scripts\Sign-Kakusho.ps1
 ```
 
-(adjust the path if your local build mirror isn't at `C:\wketch-local`).
-Then launch `Wketch.exe` again. See the "Self-signing as a partial
+(adjust the path if your local build mirror isn't at `C:\kakusho-local`).
+Then launch `Kakusho.exe` again. See the "Self-signing as a partial
 workaround" section in `CLAUDE.md` for the one-time prerequisite setup and
 more background.
 
@@ -74,22 +74,22 @@ more background.
 The released installer already registers autostart, so this section is only
 for running a build of your own.
 
-Wketch is a windowless tray app, but a process started from a shell is still
+Kakusho is a windowless tray app, but a process started from a shell is still
 a child of that shell — launching it from Windows Terminal (or from WSL via
 interop) means it dies when that terminal closes. To have it start at logon
 and stay up on its own:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\Install-Wketch.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\Install-Kakusho.ps1
 ```
 
-This copies the build output into `%LOCALAPPDATA%\Programs\Wketch` and puts a
+This copies the build output into `%LOCALAPPDATA%\Programs\Kakusho` and puts a
 shortcut to it in the current user's Startup folder (no elevation needed —
 both locations are per-user). It installs a *copy* rather than pointing the
 shortcut at the build folder on purpose: a running instance locks
-`Wketch.exe`, which would break the next `dotnet build`. Pass
+`Kakusho.exe`, which would break the next `dotnet build`. Pass
 `-BuildOutput <dir>` if your build output isn't at the default
-`C:\wketch-local\src\Wketch\bin\Debug\net10.0-windows`.
+`C:\kakusho-local\src\Kakusho\bin\Debug\net10.0-windows`.
 
 Re-run the same command to update the installed copy after a rebuild, or
 `-Uninstall` to stop it, remove the shortcut, and delete the install folder.
@@ -114,9 +114,9 @@ either shortcut's box, and press the new key combination (it must include at
 least one of Ctrl/Alt/Shift/Win — a bare key would fire on every keystroke
 system-wide). The app tries to register it immediately: if another
 application already owns that combination (or it collides with the other
-Wketch shortcut), registration fails and the previous shortcut is kept
+Kakusho shortcut), registration fails and the previous shortcut is kept
 working, with an error shown in the window. Settings persist to
-`%APPDATA%\Wketch\settings.json`.
+`%APPDATA%\Kakusho\settings.json`.
 
 **Auto-save folder**: every capture is automatically saved as a PNG into a
 configurable folder (Documents by default), and re-saved to the same path on
@@ -133,7 +133,7 @@ file-drop entry points at — see "Clipboard format" below.
      you release the mouse, replaced by a small, click-through countdown
      badge centered over the picked region, ticking down for 5 seconds
      before the actual screen capture happens. The app being captured
-     behaves exactly as if Wketch weren't there during this time — e.g. you
+     behaves exactly as if Kakusho weren't there during this time — e.g. you
      can open a Chrome dropdown and it'll still be open when the shot is
      taken. (Keeping the full-screen dim overlay up and merely
      click-through wasn't enough: a popup the target app opens can still end
@@ -237,7 +237,7 @@ which points at the same auto-saved file described above.
 
 Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`: it publishes a
 self-contained `win-x64` build, packages it with Inno Setup
-(`packaging/Wketch.iss`), and attaches the installer plus its SHA256 to a new
+(`packaging/Kakusho.iss`), and attaches the installer plus its SHA256 to a new
 GitHub release. Version numbers come from the tag — nothing needs bumping in
 the repo first.
 

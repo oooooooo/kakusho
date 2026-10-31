@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+# Template -- replace __VERSION__, __SHA256__ and __RELEASE_DATE__ before
+# submitting. See README.md in this folder.
+PackageIdentifier: oooooooo.Kakusho
+PackageVersion: __VERSION__
+InstallerLocale: en-US
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.0.0
+InstallerType: inno
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+# Inno derives its uninstall registry key from the AppId in packaging/Kakusho.iss;
+# this is what lets winget correlate an installed copy with this package.
+ProductCode: "{aa70d83a-e505-408d-961b-d6839cca425c}_is1"
+ReleaseDate: __RELEASE_DATE__
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/oooooooo/kakusho/releases/download/v__VERSION__/Kakusho-__VERSION__-x64-setup.exe
+    InstallerSha256: __SHA256__
+ManifestType: installer
+ManifestVersion: 1.6.0

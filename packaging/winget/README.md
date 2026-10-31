@@ -1,8 +1,8 @@
 # winget manifests
 
-Templates for submitting Wketch to
+Templates for submitting Kakusho to
 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), which is
-what makes `winget install oooooooo.Wketch` work. The binaries themselves are
+what makes `winget install oooooooo.Kakusho` work. The binaries themselves are
 hosted on this repo's GitHub Releases; winget only stores these manifests and
 the installer's SHA256.
 
@@ -32,7 +32,7 @@ the installer's SHA256.
 
 The PR gets automated validation plus a moderator review. Expect a SmartScreen
 warning on the installer until it's signed with a certificate from a trusted CA
-— a self-signed one (what `scripts/Sign-Wketch.ps1` produces for local
+— a self-signed one (what `scripts/Sign-Kakusho.ps1` produces for local
 development) is not trusted anywhere else and must not be used here.
 
 ## Subsequent versions
@@ -41,7 +41,7 @@ Once the package exists in winget-pkgs, don't hand-edit these templates —
 `wingetcreate` regenerates the manifest from the previous version:
 
 ```powershell
-wingetcreate update oooooooo.Wketch --version X.Y.Z --urls <installer-url> --submit
+wingetcreate update oooooooo.Kakusho --version X.Y.Z --urls <installer-url> --submit
 ```
 
 This can be automated on every release with the

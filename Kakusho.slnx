@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Kakusho/Kakusho.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/Kakusho.Tests/Kakusho.Tests.csproj" />
+  </Folder>
+</Solution>

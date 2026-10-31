@@ -1,8 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/Wketch/Wketch.csproj" />
-  </Folder>
-  <Folder Name="/test/">
-    <Project Path="test/Wketch.Tests/Wketch.Tests.csproj" />
-  </Folder>
-</Solution>

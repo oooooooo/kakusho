@@ -33,7 +33,7 @@ jobs:
       - name: Publish
         shell: pwsh
         run: >
-          dotnet publish src/Wketch/Wketch.csproj
+          dotnet publish src/Kakusho/Kakusho.csproj
           -c Release -r win-x64 --self-contained true
           -p:Version=${{ steps.version.outputs.version }}
           -o publish
@@ -54,7 +54,7 @@ jobs:
             $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           }
           if (-not $iscc) { throw "ISCC.exe not found after installing Inno Setup" }
-          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" packaging\Wketch.iss
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" packaging\Kakusho.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
       # winget manifests pin the installer by hash, so publishing it alongside
@@ -62,7 +62,7 @@ jobs:
       - name: Checksum
         shell: pwsh
         run: |
-          $installer = "dist\Wketch-${{ steps.version.outputs.version }}-x64-setup.exe"
+          $installer = "dist\Kakusho-${{ steps.version.outputs.version }}-x64-setup.exe"
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash
           "$hash  $(Split-Path $installer -Leaf)" | Out-File dist\SHA256SUMS.txt -Encoding ascii
           Write-Host "SHA256: $hash"
@@ -77,8 +77,8 @@ jobs:
         run: |
           $subject = git log -1 --pretty=%s "${{ github.sha }}"
           gh release create "${{ github.ref_name }}" `
-            "dist\Wketch-${{ steps.version.outputs.version }}-x64-setup.exe" `
+            "dist\Kakusho-${{ steps.version.outputs.version }}-x64-setup.exe" `
             dist\SHA256SUMS.txt `
-            --title "Wketch ${{ steps.version.outputs.version }}" `
+            --title "Kakusho ${{ steps.version.outputs.version }}" `
             --notes "$subject" `
             --generate-notes
