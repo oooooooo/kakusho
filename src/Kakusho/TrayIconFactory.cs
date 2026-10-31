@@ -6,7 +6,7 @@ namespace Kakusho;
 
 internal static class TrayIconFactory
 {
-    public static (NotifyIcon Icon, Action RefreshLabels) Create(
+    public static NotifyIcon Create(
         HotkeyCoordinator coordinator, Action onCaptureNow, Action onCaptureDelayed, Action onSettings, Action onExit)
     {
         var captureNowItem = new ToolStripMenuItem(CaptureNowLabel(coordinator), null, (_, _) => onCaptureNow());
@@ -29,13 +29,16 @@ internal static class TrayIconFactory
         };
         icon.DoubleClick += (_, _) => onCaptureNow();
 
-        void RefreshLabels()
+        // Refreshed on every open rather than when a settings window closes: the
+        // settings window can also be opened from an editor, which knows nothing
+        // about the tray, and its changes would otherwise leave stale labels here.
+        menu.Opening += (_, _) =>
         {
             captureNowItem.Text = CaptureNowLabel(coordinator);
             captureDelayedItem.Text = CaptureDelayedLabel(coordinator);
-        }
+        };
 
-        return (icon, RefreshLabels);
+        return icon;
     }
 
     private static string CaptureNowLabel(HotkeyCoordinator c) => $"今すぐキャプチャ ({c.Settings.CaptureNow.ToDisplayString()})";

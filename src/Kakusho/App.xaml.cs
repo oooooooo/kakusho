@@ -65,20 +65,12 @@ public partial class App : Application
             onCaptureNow: () => _captureController.StartCapture(TimeSpan.Zero),
             onCaptureDelayed: () => _captureController.StartCapture(TimeSpan.FromSeconds(5)));
 
-        Action refreshTrayLabels = () => { };
-        var trayResult = TrayIconFactory.Create(
+        _trayIcon = TrayIconFactory.Create(
             HotkeyCoordinator,
             onCaptureNow: () => _captureController.StartCapture(TimeSpan.Zero),
             onCaptureDelayed: () => _captureController.StartCapture(TimeSpan.FromSeconds(5)),
-            onSettings: () =>
-            {
-                var window = new SettingsWindow(HotkeyCoordinator);
-                window.Closed += (_, _) => refreshTrayLabels();
-                window.Show();
-            },
+            onSettings: () => new SettingsWindow(HotkeyCoordinator).Show(),
             onExit: Shutdown);
-        _trayIcon = trayResult.Icon;
-        refreshTrayLabels = trayResult.RefreshLabels;
 
         if (!HotkeyCoordinator.CaptureNowRegistered || !HotkeyCoordinator.CaptureDelayedRegistered)
         {
