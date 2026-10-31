@@ -100,4 +100,25 @@ public class AppSettingsTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void LoadFromReplacesExplicitNullsAndRelativeFolderWithDefaults()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"kakusho-settings-null-{Guid.NewGuid()}.json");
+        try
+        {
+            File.WriteAllText(path, """{ "CaptureNow": null, "CaptureDelayed": null, "SaveFolder": "relative\\dir" }""");
+
+            var loaded = AppSettings.LoadFrom(path);
+            var defaults = new AppSettings();
+
+            Assert.True(loaded.CaptureNow.Matches(defaults.CaptureNow.Modifiers, defaults.CaptureNow.Key));
+            Assert.True(loaded.CaptureDelayed.Matches(defaults.CaptureDelayed.Modifiers, defaults.CaptureDelayed.Key));
+            Assert.Equal(defaults.SaveFolder, loaded.SaveFolder);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

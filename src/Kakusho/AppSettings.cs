@@ -115,7 +115,7 @@ public sealed class AppSettings
                 var json = File.ReadAllText(path);
                 if (JsonSerializer.Deserialize<AppSettings>(json) is { } loaded)
                 {
-                    return loaded;
+                    return loaded.WithDefaultsForMissingValues();
                 }
             }
         }
@@ -126,6 +126,25 @@ public sealed class AppSettings
         }
 
         return new AppSettings();
+    }
+
+    /// <summary>
+    /// JSON happily deserializes an explicit <c>null</c> over a property's default.
+    /// A null hotkey binding throws inside App.OnStartup before the tray icon exists,
+    /// leaving a resident process with no UI at all; a null or relative save folder
+    /// makes every capture fail (or land relative to the working directory).
+    /// </summary>
+    private AppSettings WithDefaultsForMissingValues()
+    {
+        var defaults = new AppSettings();
+        CaptureNow ??= defaults.CaptureNow;
+        CaptureDelayed ??= defaults.CaptureDelayed;
+        if (string.IsNullOrWhiteSpace(SaveFolder) || !Path.IsPathFullyQualified(SaveFolder))
+        {
+            SaveFolder = defaults.SaveFolder;
+        }
+
+        return this;
     }
 
     public void SaveTo(string path)
