@@ -54,4 +54,18 @@ public class CaptureFilePathTests
         var name = Path.GetFileNameWithoutExtension(path);
         Assert.DoesNotContain("  _2026", name);
     }
+
+    [Fact]
+    public void AddsACounterWhenThePathIsAlreadyTaken()
+    {
+        var taken = new HashSet<string>
+        {
+            @"D:\Downloads\app_20260801_160304.png",
+            @"D:\Downloads\app_20260801_160304_2.png",
+        };
+
+        var path = CaptureFilePath.Build(@"D:\Downloads", "app", Timestamp, taken.Contains);
+
+        Assert.Equal(@"D:\Downloads\app_20260801_160304_3.png", path);
+    }
 }

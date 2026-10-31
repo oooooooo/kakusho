@@ -20,9 +20,26 @@ public static class CaptureFilePath
 
     private const string FallbackName = "kakusho";
 
-    public static string Build(string folder, string namePrefix, DateTime timestamp)
+    /// <param name="isTaken">
+    /// Reports whether a candidate path is already used. Two captures of the same
+    /// window within one second would otherwise share a path, and since each editor
+    /// keeps re-writing its auto-save file, they'd keep overwriting each other.
+    /// </param>
+    public static string Build(string folder, string namePrefix, DateTime timestamp, Func<string, bool>? isTaken = null)
     {
-        var suffix = $"_{timestamp:yyyyMMdd_HHmmss}.png";
+        for (int attempt = 1; ; attempt++)
+        {
+            var counter = attempt == 1 ? string.Empty : $"_{attempt}";
+            var path = Build(folder, namePrefix, $"_{timestamp:yyyyMMdd_HHmmss}{counter}.png");
+            if (isTaken is null || !isTaken(path))
+            {
+                return path;
+            }
+        }
+    }
+
+    private static string Build(string folder, string namePrefix, string suffix)
+    {
         var name = string.IsNullOrWhiteSpace(namePrefix) ? FallbackName : namePrefix.Trim();
 
         // +1 for the separator Path.Combine is about to insert.

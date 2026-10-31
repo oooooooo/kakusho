@@ -154,6 +154,11 @@ public partial class EditorWindow : Window
     private readonly HashSet<FrameworkElement> _selectedAnnotations = new();
     private readonly Dictionary<FrameworkElement, FrameworkElement> _selectionOutlines = new();
     private readonly Dictionary<FrameworkElement, FrameworkElement> _resizeHandles = new();
+
+    // Auto-save paths claimed by editors that are still open. A brand-new editor
+    // hasn't written its file yet (that happens on Loaded), so File.Exists alone
+    // can't stop a second editor from picking the same path.
+    private static readonly HashSet<string> ReservedAutoSavePaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
     private readonly Dictionary<FrameworkElement, Action<double>> _arrowThicknessSetters = new();
     private List<object>? _annotationClipboard;
@@ -167,7 +172,10 @@ public partial class EditorWindow : Window
         _bitmap = bitmap;
         _fileNamePrefix = fileNamePrefix;
         _saveFolder = saveFolder;
-        _autoSaveFilePath = CaptureFilePath.Build(saveFolder, fileNamePrefix, DateTime.Now);
+        _autoSaveFilePath = CaptureFilePath.Build(
+            saveFolder, fileNamePrefix, DateTime.Now,
+            path => File.Exists(path) || ReservedAutoSavePaths.Contains(path));
+        ReservedAutoSavePaths.Add(_autoSaveFilePath);
         _baseImageSource = ImageUtils.ToBitmapSource(_bitmap);
 
         MaxWidth = SystemParameters.WorkArea.Width * 0.95;
@@ -200,7 +208,11 @@ public partial class EditorWindow : Window
         // ActualWidth/Height (needed to render the clipboard/save composite) aren't
         // valid until the window has gone through a layout pass.
         Loaded += (_, _) => RefreshClipboard();
-        Closed += (_, _) => _bitmap.Dispose();
+        Closed += (_, _) =>
+        {
+            _bitmap.Dispose();
+            ReservedAutoSavePaths.Remove(_autoSaveFilePath);
+        };
     }
 
     /// <summary>
