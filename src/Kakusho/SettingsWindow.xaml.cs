@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using FolderBrowserDialog = System.Windows.Forms.FolderBrowserDialog;
@@ -8,35 +9,46 @@ using ModifierKeys = System.Windows.Input.ModifierKeys;
 
 namespace Kakusho;
 
+/// <summary>
+/// A standard OK/Cancel settings dialog: edits are only staged here, and nothing
+/// is registered or saved until OK. Shown with Show() rather than ShowDialog()
+/// (see CLAUDE.md's DialogResult gotcha), so OK/Cancel just close the window
+/// instead of setting DialogResult.
+/// </summary>
 public partial class SettingsWindow : Window
 {
     private readonly HotkeyCoordinator _coordinator;
+    private HotkeyBinding _captureNow;
+    private HotkeyBinding _captureDelayed;
+    private string _saveFolder;
 
     public SettingsWindow(HotkeyCoordinator coordinator)
     {
         InitializeComponent();
         _coordinator = coordinator;
+        _captureNow = coordinator.Settings.CaptureNow;
+        _captureDelayed = coordinator.Settings.CaptureDelayed;
+        _saveFolder = coordinator.Settings.SaveFolder;
         RefreshBoxes();
     }
 
     private void RefreshBoxes()
     {
-        CaptureNowBox.Text = _coordinator.Settings.CaptureNow.ToDisplayString();
-        CaptureDelayedBox.Text = _coordinator.Settings.CaptureDelayed.ToDisplayString();
-        SaveFolderBox.Text = _coordinator.Settings.SaveFolder;
+        CaptureNowBox.Text = _captureNow.ToDisplayString();
+        CaptureDelayedBox.Text = _captureDelayed.ToDisplayString();
+        SaveFolderBox.Text = _saveFolder;
     }
 
     private void OnBrowseSaveFolderClick(object sender, RoutedEventArgs e)
     {
         using var dialog = new FolderBrowserDialog
         {
-            SelectedPath = _coordinator.Settings.SaveFolder,
+            SelectedPath = _saveFolder,
         };
 
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
         {
-            _coordinator.Settings.SaveFolder = dialog.SelectedPath;
-            _coordinator.Settings.Save();
+            _saveFolder = dialog.SelectedPath;
             RefreshBoxes();
         }
     }
@@ -51,27 +63,11 @@ public partial class SettingsWindow : Window
 
     private void OnCaptureNowKeyDown(object sender, KeyEventArgs e)
     {
-        e.Handled = true;
-        if (!TryExtractHotkey(e, out var modifiers, out var vk, out var validationError))
+        if (TryReadHotkey(e, otherBinding: _captureDelayed, otherName: "5秒後にキャプチャ") is { } binding)
         {
-            if (validationError is not null)
-            {
-                StatusText.Text = validationError;
-            }
-
-            return;
+            _captureNow = binding;
+            RefreshBoxes();
         }
-
-        if (_coordinator.TryChangeCaptureNow(modifiers, vk, out var error))
-        {
-            StatusText.Text = string.Empty;
-        }
-        else
-        {
-            StatusText.Text = error;
-        }
-
-        RefreshBoxes();
     }
 
     private void OnCaptureDelayedGotFocus(object sender, RoutedEventArgs e)
@@ -84,51 +80,95 @@ public partial class SettingsWindow : Window
 
     private void OnCaptureDelayedKeyDown(object sender, KeyEventArgs e)
     {
-        e.Handled = true;
-        if (!TryExtractHotkey(e, out var modifiers, out var vk, out var validationError))
+        if (TryReadHotkey(e, otherBinding: _captureNow, otherName: "今すぐキャプチャ") is { } binding)
         {
-            if (validationError is not null)
-            {
-                StatusText.Text = validationError;
-            }
+            _captureDelayed = binding;
+            RefreshBoxes();
+        }
+    }
 
+    private void OnOkClick(object sender, RoutedEventArgs e)
+    {
+        if (!_coordinator.TryApply(_captureNow, _captureDelayed, out var error))
+        {
+            // Keep the dialog open with the user's edits so they can pick another key.
+            StatusText.Text = error;
             return;
         }
 
-        if (_coordinator.TryChangeCaptureDelayed(modifiers, vk, out var error))
+        _coordinator.Settings.SaveFolder = _saveFolder;
+        try
         {
-            StatusText.Text = string.Empty;
+            _coordinator.Settings.Save();
         }
-        else
+        catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException)
         {
-            StatusText.Text = error;
+            // The new settings are already in effect for this session; only
+            // persisting them failed, so say that rather than pretending OK failed.
+            StatusText.Text = $"設定は反映されましたが、設定ファイルに保存できませんでした: {ex.Message}";
+            return;
         }
 
-        RefreshBoxes();
+        Close();
     }
 
-    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+    private void OnCancelClick(object sender, RoutedEventArgs e) => Close();
 
     /// <summary>
-    /// Waits for a non-modifier key while at least one modifier is held. Returns
-    /// false (with no error) while only modifier keys have been pressed so far, or
-    /// (with a validation error) if a bare key was pressed with no modifier at all —
-    /// a global hotkey with no modifier would fire on every ordinary keystroke
-    /// system-wide.
+    /// Turns a key press in a shortcut box into a binding, or returns null while
+    /// the combination isn't complete or valid yet (with the reason, if any, shown
+    /// in the status line). Tab, Shift+Tab, Enter and Esc are let through
+    /// unhandled so focus navigation and the OK/Cancel keys keep working inside
+    /// the boxes, as in any other Windows dialog.
     /// </summary>
-    private static bool TryExtractHotkey(KeyEventArgs e, out HotkeyManager.Modifiers modifiers, out uint virtualKey, out string? validationError)
+    private HotkeyBinding? TryReadHotkey(KeyEventArgs e, HotkeyBinding otherBinding, string otherName)
     {
-        modifiers = default;
-        virtualKey = 0;
-        validationError = null;
-
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (IsModifierKey(key))
+        var current = System.Windows.Input.Keyboard.Modifiers;
+        if (IsDialogNavigationKey(key, current))
         {
-            return false;
+            return null;
         }
 
-        var current = System.Windows.Input.Keyboard.Modifiers;
+        e.Handled = true;
+        if (IsModifierKey(key))
+        {
+            return null;
+        }
+
+        var modifiers = ToHotkeyModifiers(current);
+        if (modifiers == default)
+        {
+            // A global hotkey with no modifier would fire on every ordinary
+            // keystroke system-wide.
+            StatusText.Text = "Ctrl・Alt・Shift・Win のいずれかを含めてください";
+            return null;
+        }
+
+        var binding = new HotkeyBinding(modifiers, (uint)KeyInterop.VirtualKeyFromKey(key));
+        if (binding.Matches(otherBinding.Modifiers, otherBinding.Key))
+        {
+            StatusText.Text = $"そのキーは「{otherName}」で使用中です";
+            return null;
+        }
+
+        if (!_coordinator.IsAvailable(binding))
+        {
+            StatusText.Text = "そのキーは他のアプリで使用されているため使えません";
+            return null;
+        }
+
+        StatusText.Text = string.Empty;
+        return binding;
+    }
+
+    private static bool IsDialogNavigationKey(Key key, ModifierKeys modifiers) =>
+        (key == Key.Tab && modifiers is ModifierKeys.None or ModifierKeys.Shift)
+        || (key is Key.Enter or Key.Escape && modifiers == ModifierKeys.None);
+
+    private static HotkeyManager.Modifiers ToHotkeyModifiers(ModifierKeys current)
+    {
+        HotkeyManager.Modifiers modifiers = default;
         if (current.HasFlag(ModifierKeys.Control))
         {
             modifiers |= HotkeyManager.Modifiers.Control;
@@ -149,14 +189,7 @@ public partial class SettingsWindow : Window
             modifiers |= HotkeyManager.Modifiers.Win;
         }
 
-        if (modifiers == default)
-        {
-            validationError = "Ctrl・Alt・Shift・Win のいずれかを含めてください";
-            return false;
-        }
-
-        virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
-        return true;
+        return modifiers;
     }
 
     private static bool IsModifierKey(Key key) => key
