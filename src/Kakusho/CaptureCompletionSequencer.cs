@@ -28,8 +28,15 @@ public sealed class CaptureCompletionSequencer
         hide();
         _scheduleAfterDelay(() =>
         {
-            notify(value);
-            close();
+            try
+            {
+                notify(value);
+            }
+            finally
+            {
+                // A throwing handler must not leave the hidden overlay alive forever.
+                close();
+            }
         }, _repaintDelay);
     }
 }

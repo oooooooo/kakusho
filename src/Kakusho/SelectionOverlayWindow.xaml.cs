@@ -52,6 +52,25 @@ public partial class SelectionOverlayWindow : Window
         BackgroundImage.Source = ImageUtils.ToBitmapSource(snapshotBitmap);
     }
 
+    /// <summary>
+    /// Closing by any route other than <see cref="Complete"/> (e.g. Alt+F4) still has
+    /// to report a cancellation, or the caller never releases the full-screen
+    /// snapshot and never accepts another capture.
+    /// </summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        if (_completed)
+        {
+            return;
+        }
+
+        _completed = true;
+        _countdownTimer?.Stop();
+        _countdownWindow?.Close();
+        SelectionCompleted?.Invoke(null);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.Key == Key.Escape)

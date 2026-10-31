@@ -50,4 +50,19 @@ public class CaptureCompletionSequencerTests
         Assert.False(notified);
         Assert.False(closed);
     }
+
+    [Fact]
+    public void StillClosesWhenTheNotifyHandlerThrows()
+    {
+        var closed = false;
+        var sequencer = new CaptureCompletionSequencer((action, _) => action());
+
+        Assert.Throws<InvalidOperationException>(() => sequencer.Run(
+            hide: () => { },
+            notify: (int _) => throw new InvalidOperationException(),
+            value: 0,
+            close: () => closed = true));
+
+        Assert.True(closed);
+    }
 }

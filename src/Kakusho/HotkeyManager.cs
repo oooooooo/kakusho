@@ -19,6 +19,10 @@ public sealed class HotkeyManager : IDisposable
     private const int WM_HOTKEY = 0x0312;
     private const int HWND_MESSAGE = -3;
 
+    // Without it, holding the combination down auto-repeats WM_HOTKEY and fires
+    // the capture over and over.
+    private const uint MOD_NOREPEAT = 0x4000;
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
 
@@ -50,7 +54,7 @@ public sealed class HotkeyManager : IDisposable
     public int? Register(Modifiers modifiers, uint virtualKey, Action callback)
     {
         int id = _nextId++;
-        if (!RegisterHotKey(_source.Handle, id, (uint)modifiers, virtualKey))
+        if (!RegisterHotKey(_source.Handle, id, (uint)modifiers | MOD_NOREPEAT, virtualKey))
         {
             return null;
         }
