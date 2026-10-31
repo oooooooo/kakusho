@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 Development notes for working on Kakusho with Claude Code. For what the app
-does and how to use it, see `README.md` — this file is about *building* it:
+does and how to use it, see `README.md`; the human-facing build/run/release
+guide is `DEVELOPMENT.md`. This file is about *building* it:
 environment quirks, architecture, and hard-won gotchas from the initial
 development session that aren't discoverable by reading the code alone.
 
@@ -155,7 +156,7 @@ Always stop any running instance first (an open process locks the exe/dll for
 the next build):
 
 ```bash
-powershell.exe -NoProfile -Command 'Stop-Process -Name Kakusho -Force -ErrorAction SilentlyContinue; robocopy "\\wsl.localhost\<distro>\...\src" "C:\kakusho-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\test" "C:\kakusho-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\scripts" "C:\kakusho-local\scripts" /MIR /NFL /NDL /NJH /NJS; dotnet build "C:\kakusho-local\Kakusho.slnx"'
+powershell.exe -NoProfile -Command 'Stop-Process -Name Kakusho -Force -ErrorAction SilentlyContinue; robocopy "\\wsl.localhost\<distro>\...\src" "C:\kakusho-local\src" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\test" "C:\kakusho-local\test" /MIR /XD bin obj /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\...\scripts" "C:\kakusho-local\scripts" /MIR /NFL /NDL /NJH /NJS; robocopy "\\wsl.localhost\<distro>\..." "C:\kakusho-local" Kakusho.slnx /NFL /NDL /NJH /NJS; dotnet build "C:\kakusho-local\Kakusho.slnx"'
 
 powershell.exe -NoProfile -Command 'dotnet test "C:\kakusho-local\test\Kakusho.Tests\Kakusho.Tests.csproj"'
 
@@ -192,8 +193,9 @@ actual interactive behavior.
   `ProjectReference` a `net10.0-windows` project; the TFMs must match/nest
 - `scripts/` — local dev helpers (self-signing, deploy-and-run, autostart
   install); not part of the shipped product
-- `packaging/` — redistributable installer (`Kakusho.iss`) and the winget
-  manifests, built by `.github/workflows/release.yml`
+- `packaging/` — redistributable installer (`Kakusho.iss`), built by
+  `.github/workflows/release.yml`, plus winget manifest templates that are
+  filled in and submitted by hand (see `packaging/winget/README.md`)
 
 ## Packaging & release
 
@@ -287,36 +289,67 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   OnExplicitShutdown` (no main window; the app must not exit when a
   capture/editor window closes). Installs a `DispatcherUnhandledException`
   handler as a last line of defense — see the DialogResult gotcha below for
-  why this exists.
+  why this exists. Refuses to start a second instance via a per-session
+  named mutex (`Local\Kakusho-SingleInstance-<AppId GUID>`): a second copy
+  can't register the hotkeys the first one owns, so it would only add an
+  inert tray icon. This is also why `deploy-and-run.ps1` stops *every*
+  Kakusho, the installed resident copy included.
 - **`HotkeyManager`** — thin wrapper around `RegisterHotKey`/`UnregisterHotKey`
   via a message-only `HwndSource`. `Register` returns a nullable id (null =
-  another app already owns that combination).
+  another app already owns that combination). Every registration adds
+  `MOD_NOREPEAT` so holding the combination down doesn't auto-repeat
+  captures.
 - **`HotkeyCoordinator`** — owns the two user-configurable hotkeys
-  (capture-now / capture-delayed), persisted via `AppSettings`. Handles the
-  "try new binding, roll back to the old one if registration fails" logic so a
-  failed reassignment never silently leaves a shortcut dead.
+  (capture-now / capture-delayed), persisted via `AppSettings`. `TryApply`
+  changes both bindings in one step — unregister the changed ones, register
+  the new ones, and on any failure unregister what it just registered and
+  re-register the old bindings — so a failed change never silently leaves a
+  shortcut dead, and swapping the two combinations works (one at a time, the
+  first change would collide with the other's still-registered binding).
+  `IsAvailable` probes a combination by registering and immediately
+  releasing it, so `SettingsWindow` can flag a combination another app owns
+  as soon as it's pressed.
 - **`AppSettings`** / **`HotkeyBinding`** — JSON settings at
   `%APPDATA%\Kakusho\settings.json`, including `SaveFolder` (defaults to the
   user's Documents folder). `LoadFrom`/`SaveTo` take an explicit path (the
   parameterless `Load`/`Save` just call those with the real path) so tests
-  can round-trip through a temp file instead of the user's real config. A
+  can round-trip through a temp file instead of the user's real config.
+  `LoadFrom` replaces explicit JSON `null`s and a relative `SaveFolder` with
+  defaults — a null hotkey binding used to throw in `App.OnStartup` before
+  the tray icon existed, leaving an invisible resident process. A
   single `AppSettings` instance is loaded once in `App.OnStartup` and shared
   between `HotkeyCoordinator` and `CaptureController` so a `SaveFolder`
   change from `SettingsWindow` is picked up by the next capture immediately.
-- **`TrayIconFactory`** — builds the `NotifyIcon` + context menu; menu labels
-  show the *current* hotkey binding and are refreshed after the settings
-  window closes. The tray icon itself is `Icon.ExtractAssociatedIcon` on the
+- **`TrayIconFactory`** — builds the `NotifyIcon` + context menu. The two
+  capture items carry the *current* hotkey as a suffix (e.g.
+  `今すぐキャプチャ (Ctrl+Shift+S)`); that suffix is rebuilt from
+  `HotkeyCoordinator.Settings` on the menu's `Opening` event
+  (not on settings-window close, since the editor's gear button opens a
+  settings window the tray knows nothing about). Double-clicking the icon
+  starts an immediate capture. The tray icon itself is
+  `Icon.ExtractAssociatedIcon` on the
   running exe's own path, reusing the icon embedded via `<ApplicationIcon>`
   (see "App icon" below) rather than keeping a second copy of it anywhere.
-- **`SettingsWindow`** — click a box, press a key combo, it's registered live
-  (must include a modifier; bare keys are rejected to avoid a global hotkey
-  firing on every keystroke system-wide).
+- **`SettingsWindow`** — a standard OK/キャンセル dialog. Clicking a shortcut
+  box and pressing a combination only stages it (it must include a modifier;
+  bare keys are rejected to avoid a global hotkey firing on every keystroke
+  system-wide); the save folder from 参照... is staged the same way. OK calls
+  `HotkeyCoordinator.TryApply`, then writes `SaveFolder` and saves
+  `settings.json`; キャンセル, `Esc`, or the title-bar close button discards the
+  staged values. Shown with `Show()`, so OK/キャンセル call `Close()` instead of
+  setting `DialogResult` (see the DialogResult gotcha below). The shortcut
+  boxes let Tab/Shift+Tab/Enter/Esc through unhandled so focus navigation and
+  `IsDefault`/`IsCancel` still work while a box has focus.
 - **`CaptureController`** — orchestrates one capture: grab the foreground
   window's title (for the suggested filename — must run *before* any Kakusho
   window steals foreground/title), snapshot the whole virtual screen, show
   `SelectionOverlayWindow`, react to its completion event. Passes
   `AppSettings.SaveFolder` through to the new `EditorWindow` so it knows
-  where to auto-save.
+  where to auto-save. An `_inProgress` flag ignores further capture requests
+  until the overlay reports completion or cancellation — otherwise a second
+  hotkey press would snapshot the first overlay's dimming and stack another
+  overlay on top. Every exit path must clear it (the handler resets it in a
+  `finally`), or all later captures are silently ignored.
 - **`ScreenCapture`** — `GetSystemMetrics` for virtual screen bounds,
   GDI+ `CopyFromScreen` for the actual pixels.
 - **`ActiveWindowInfo`** — `GetForegroundWindow` + `GetWindowText`, sanitized
@@ -327,10 +360,14 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   `CombinedGeometry` clip ("spotlight" effect). Shown via `Show()`, **never**
   `ShowDialog()` — see the DialogResult gotcha below. Fires a
   `SelectionCompleted` event once (guarded by a `_completed` flag) instead of
-  returning a `DialogResult`. Completion goes through
-  `CaptureCompletionSequencer` (hide, wait for a real repaint, then notify) so
-  the border/dim never leaks into the capture taken right afterward — see the
-  repaint-race gotcha below.
+  returning a `DialogResult`. Normal completion (selection or `Esc`) goes
+  through `CaptureCompletionSequencer` (hide, wait for a real repaint, notify,
+  then close — close runs in a `finally` so a throwing handler can't leave
+  the hidden overlay alive) so the border/dim never leaks into the capture
+  taken right afterward — see the repaint-race gotcha below. Closing by any
+  other route (e.g. Alt+F4) goes through `OnClosed`, which stops the
+  countdown and reports a cancellation directly, so `CaptureController` still
+  frees the full-screen snapshot and clears its in-progress flag.
 - **`CountdownWindow`** — for the delayed-capture path. A small, separate,
   click-through, real-`AllowsTransparency` window showing just the countdown
   number. See the "click-through isn't enough" gotcha below for why this
@@ -359,10 +396,11 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   last kept point) then turned into a sequence of quadratic Bezier segments
   via `Smooth` — each segment's control point is an actual traced point and
   its start/end are midpoints of adjacent traced points, so by the convex-hull
-  property of quadratic Beziers the curve can never travel outside the
-  triangle formed by 3 consecutive raw points (verified directly in
-  `FreehandGeometryTests.cs` via barycentric point-in-triangle checks, not
-  just asserted by inspection). Unlike Arrow, a freehand stroke's `Path.Data`
+  property of quadratic Beziers each segment stays inside the triangle formed
+  by its start, control, and end points — i.e. within 3 consecutive
+  *simplified* points (verified directly in `FreehandGeometryTests.cs` via
+  barycentric point-in-triangle checks, not just asserted by inspection).
+  Unlike Arrow, a freehand stroke's `Path.Data`
   never depends on thickness (it's baked once from the traced points), so it
   follows the Text/Stamp `Viewbox{Stretch=Fill}` pattern instead of Arrow's
   rebuild-on-every-change pattern — recolor/rethickness/restyle are plain
@@ -395,15 +433,18 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   `Ctrl+S`/the toolbar save icon (`OverwriteSave`) re-writes that same path on
   demand — mostly redundant with the auto-save, but gives the user an
   explicit "saved" moment — while `Ctrl+E` (`SaveToFile`) is "Save As": it
-  always prompts for a destination. A `Menu` above the toolbar (File/Edit/
-  Settings) exposes these plus 読み込み (open an existing image file into a
-  new `EditorWindow`, reusing `_saveFolder`), 終了 (`Close()` — just this
-  window, not the tray-resident app), and 設定 (opens the same `SettingsWindow`
-  the tray menu does, via `((App)Application.Current).HotkeyCoordinator`).
-  The Edit menu's items grey themselves out on `SubmenuOpened`
-  (`OnEditMenuOpened`) by checking the same state their keyboard shortcuts
-  already no-op on (empty undo/redo stack, empty selection, empty clipboard),
-  rather than duplicating that logic as separate guards.
+  always prompts for a destination. A `Menu` above the toolbar (File/Edit)
+  exposes these plus 読み込み (open an existing image file into a new
+  `EditorWindow`, reusing `_saveFolder`) and 終了 (`Close()` — just this
+  window, not the tray-resident app). The gear button at the end of the
+  toolbar (`OnSettingsClick`) opens the same `SettingsWindow` the tray menu
+  does, via `((App)Application.Current).HotkeyCoordinator`.
+  On `SubmenuOpened`, `OnEditMenuOpened` greys out Undo/Redo when the
+  matching history stack is empty, Cut/Copy/Delete when no annotation is
+  selected, and Paste when this editor window's own annotation clipboard
+  (`_annotationClipboard`, not the system clipboard) is empty — the same
+  state the keyboard shortcuts already no-op on, rather than duplicating
+  that logic as separate guards.
 - **`ImageUtils`** — `Bitmap` → `BitmapSource` (stamped at 96 DPI so 1 DIP ==
   1 pixel regardless of system scaling), PNG encoding, and clipboard-setting
   (sets the `"PNG"` format for apps that look for it, standard `CF_DIB`/
@@ -412,9 +453,12 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   auto-saved file, for apps that only paste images by file path, e.g.
   terminal image-paste bridges like Claude Code's CLI).
 - **`ArrowGeometry`** — pure point math (no WPF types) for the arrow shape,
-  kept free of UI dependencies specifically so it's unit-testable. Shaft/head
-  thickness are independent of arrow length by construction (resizing an
-  arrow must not also change its stroke width). `StableBounds` derives the
+  kept free of UI dependencies specifically so it's unit-testable. Shaft
+  thickness is independent of arrow length by construction (resizing an
+  arrow must not also change its stroke width); the head follows the
+  selected thickness too, except that on a short arrow its length and width
+  shrink together to keep the head within `MaxHeadLengthFraction` (60%) of
+  the arrow's length. `StableBounds` derives the
   container box only from start/end + a fixed padding — deliberately *not*
   the tight bounding box of the actual geometry points, because that box's
   extremes flip between the shaft's and head's own corners as the arrow
@@ -501,8 +545,25 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   reached the clipboard. The user-visible symptom is indistinguishable from
   "the app did nothing": Ctrl+V pastes whatever was there before. The write
   now goes through `ImageUtils.TryWritePng` and only contributes the CF_HDROP
-  entry when it actually succeeded, and `CaptureFilePath.Build` caps the
-  title-derived name so the path stays under `MAX_PATH`.
+  entry when it actually succeeded, and `CaptureFilePath.Build` truncates the
+  title-derived name to keep the path within 250 characters (it can't when
+  the folder plus timestamp suffix alone exceed that). `Build` also appends
+  `_2`, `_3`, … when a path is taken — `EditorWindow` counts both existing
+  files and paths reserved by still-open editors, since a new editor only
+  writes its file on `Loaded` — so two same-second captures of one window
+  don't keep overwriting each other.
+
+- **`RenderTargetBitmap.Render` does not run layout.** It draws whatever
+  the visual tree looked like at the last layout pass. `EditorWindow`
+  renders the composite in the same event that just added or changed an
+  annotation, so for a while the newest edit was simply missing from the
+  clipboard and the auto-saved file — a fresh mosaic looked applied on
+  screen while the pasted image still showed the original pixels. Fixed by
+  calling `ImageContainer.UpdateLayout()` first. The same render also
+  temporarily sets every resize handle and selection outline to `Hidden`
+  (not `Collapsed`, which would change each annotation's layout), since
+  they share the visual tree with the annotations and were otherwise baked
+  into every output image.
 
 ## How a capture reaches a terminal app (WSL / Claude Code)
 
@@ -530,10 +591,11 @@ most of this chain isn't Kakusho's:
 
 ## Testing conventions
 
-Pure/testable logic is deliberately extracted into small WPF-free classes
-(`ArrowGeometry`, `FreehandGeometry`, `PasteCascade`, `CaptureFilePath`,
-`AppSettings`/`HotkeyBinding`) specifically
-so it can be unit tested without a UI thread or an actual Win32 window. When
+Pure/testable logic is deliberately extracted into small classes that can be
+unit tested without a UI thread or an actual Win32 window: `ArrowGeometry`,
+`FreehandGeometry`, `PasteCascade`, and `CaptureFilePath` are WPF-free, and
+`AppSettings`/`HotkeyBinding` only touch WPF for `KeyInterop` when formatting
+a binding for display. When
 adding new geometry/state-machine-like logic, prefer this pattern over
 burying the logic inside a `Window`'s code-behind where it can only be
 exercised by driving the real UI.
