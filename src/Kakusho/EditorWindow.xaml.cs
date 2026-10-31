@@ -153,6 +153,7 @@ public partial class EditorWindow : Window
 
     private readonly HashSet<FrameworkElement> _selectedAnnotations = new();
     private readonly Dictionary<FrameworkElement, FrameworkElement> _selectionOutlines = new();
+    private readonly Dictionary<FrameworkElement, FrameworkElement> _resizeHandles = new();
     private readonly Dictionary<FrameworkElement, object> _annotationPayloads = new();
     private readonly Dictionary<FrameworkElement, Action<double>> _arrowThicknessSetters = new();
     private List<object>? _annotationClipboard;
@@ -208,6 +209,39 @@ public partial class EditorWindow : Window
     /// </summary>
     private BitmapSource RenderComposite()
     {
+        // The resize handles and selection outlines live inside the same visual tree
+        // as the annotations, so without this they'd be baked into every saved or
+        // copied image. Hidden (not Collapsed) keeps each annotation's layout intact.
+        var editorChrome = _resizeHandles.Values.Concat(_selectionOutlines.Values)
+            .Select(element => (Element: element, Visibility: element.Visibility))
+            .ToList();
+        foreach (var (element, _) in editorChrome)
+        {
+            element.Visibility = Visibility.Hidden;
+        }
+
+        try
+        {
+            return RenderImageContainer();
+        }
+        finally
+        {
+            foreach (var (element, visibility) in editorChrome)
+            {
+                element.Visibility = visibility;
+            }
+        }
+    }
+
+    private BitmapSource RenderImageContainer()
+    {
+        // RenderTargetBitmap.Render draws whatever was last laid out and doesn't run
+        // layout itself. Every caller renders right after adding or changing an
+        // annotation in the same event, so without this the newest edit is missing
+        // from the clipboard/auto-save — e.g. a fresh mosaic leaves the original
+        // pixels in what the user pastes, while the screen shows them hidden.
+        ImageContainer.UpdateLayout();
+
         int width = (int)Math.Ceiling(ImageContainer.ActualWidth);
         int height = (int)Math.Ceiling(ImageContainer.ActualHeight);
         var rtb = new RenderTargetBitmap(Math.Max(1, width), Math.Max(1, height), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
@@ -1741,6 +1775,7 @@ public partial class EditorWindow : Window
         root.Children.Add(resizeHandle);
         root.Children.Add(selectionOutline);
         _selectionOutlines[root] = selectionOutline;
+        _resizeHandles[root] = resizeHandle;
 
         Canvas.SetLeft(root, position.X);
         Canvas.SetTop(root, position.Y);
