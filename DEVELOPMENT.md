@@ -1,7 +1,7 @@
 # Developing Kakusho
 
 How to build, run, and release Kakusho. Architecture notes and known gotchas
-are in [CLAUDE.md](CLAUDE.md).
+are in [AGENTS.md](AGENTS.md).
 
 ## Layout
 
@@ -26,7 +26,7 @@ Windows instead. It stops every running Kakusho, mirrors the source to
 `$repoRoot` at the top of the script to your checkout). Building from a
 local copy avoids Smart App Control blocking the fresh binary; if it still
 blocks the launch, run `C:\kakusho-local\scripts\Sign-Kakusho.ps1` once from
-an elevated PowerShell (details in `CLAUDE.md`).
+an elevated PowerShell (details in `AGENTS.md`).
 
 ## UI language
 
@@ -65,7 +65,8 @@ git push origin v0.3.0
 
 The tag triggers `.github/workflows/release.yml`, which builds the installer
 and attaches it with its SHA256 to a GitHub release. The version comes from
-the tag, so nothing in the repo needs bumping; tags not shaped like `vX.Y.Z`
-(optionally `-suffix`) fail the workflow.
+the tag, so nothing in the repo needs bumping. Only tags starting with `v`
+trigger it, and those must be shaped like `vX.Y.Z` (optionally `-suffix`) or
+the workflow fails.
 
 To publish to winget, see `packaging/winget/README.md`.

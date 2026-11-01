@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-Development notes for working on Kakusho with Claude Code. For what the app
+Development notes for coding agents working on Kakusho. For what the app
 does and how to use it, see `README.md`; the human-facing build/run/release
 guide is `DEVELOPMENT.md`. This file is about *building* it:
 environment quirks, architecture, and hard-won gotchas from the initial
@@ -218,6 +218,13 @@ Things that took a round of debugging to get right, and will again if changed:
   it to a few MB but needs either a runtime bootstrapper in the installer or
   a winget `PackageDependencies` entry, both of which fail in ways that look
   like "the tray icon just never appears".
+- **The build and the release are separate jobs on purpose.** The `build`
+  job (Windows) only has `contents: read` and hands the installer to the
+  `release` job (Ubuntu, `contents: write`) as an artifact, so the
+  third-party tooling the build runs never holds a token that can create
+  releases or move tags. Every action is pinned to a full commit SHA with
+  the release noted in a trailing comment; bump the SHA and the comment
+  together.
 - **`ISCC.exe` is not on PATH and its location varies** — `C:\Program Files
   (x86)\Inno Setup 6\` when installed machine-wide (chocolatey, GitHub
   runners) but `%LOCALAPPDATA%\Programs\Inno Setup 6\` when installed by
@@ -232,17 +239,21 @@ Things that took a round of debugging to get right, and will again if changed:
 - Verify installer changes end-to-end locally rather than by pushing a tag:
   `ISCC.exe /DAppVersion=x.y.z packaging\Kakusho.iss`, then
   `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=<scratch> /TASKS=` to install
-  somewhere disposable without disturbing the real install, and
-  `unins000.exe /VERYSILENT` to roll it back. `winget validate --manifest
-  <dir>` checks the manifests offline (placeholders substituted) with no
+  into a scratch folder without the startup task, and `unins000.exe
+  /VERYSILENT` to roll it back. This is *not* isolated from a real install on
+  the same Windows account: the fixed `AppId` makes it the same "Apps &
+  features" entry, and the Start menu shortcut is always (re)created, so do
+  it in a disposable Windows account or VM if a real install must survive.
+  `winget validate --manifest <dir>` checks the manifests offline (placeholders substituted) with no
   network round-trip and no PR.
 
 ## App icon
 
 `icon.svg` (repo root) is the source asset: blue corner brackets (the capture
 frame) with a slim white pencil laid across the diagonal, on a 32×32 grid.
-It was designed for the 16px tray size first — only two elements, strokes at
-least 1px wide at 16px — because the previous 2×2 grid of detailed tool tiles
+It was designed for the 16px tray size first — only two elements, with the
+bracket strokes 1.75px wide at 16px (the pencil's grey outline is thinner) —
+because the previous 2×2 grid of detailed tool tiles
 was unreadable in the tray. Keep it that simple if it ever changes. The
 pencil's grey outline is what keeps a white body visible on a light taskbar;
 dropping it makes the pencil vanish there, leaving only the eraser and tip.
@@ -306,7 +317,8 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   text inline in code or XAML.
 - **`HotkeyManager`** — thin wrapper around `RegisterHotKey`/`UnregisterHotKey`
   via a message-only `HwndSource`. `Register` returns a nullable id (null =
-  another app already owns that combination). Every registration adds
+  registration failed, most commonly because another app already owns that
+  combination). Every registration adds
   `MOD_NOREPEAT` so holding the combination down doesn't auto-repeat
   captures.
 - **`HotkeyCoordinator`** — owns the two user-configurable hotkeys
@@ -340,14 +352,17 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   starts an immediate capture. The tray icon itself is
   `Icon.ExtractAssociatedIcon` on the
   running exe's own path, reusing the icon embedded via `<ApplicationIcon>`
-  (see "App icon" below) rather than keeping a second copy of it anywhere.
-- **`SettingsWindow`** — a standard OK/キャンセル dialog. Clicking a shortcut
+  (see "App icon" above) rather than keeping a second copy of it anywhere.
+- **`SettingsWindow`** — a standard OK/Cancel dialog. Clicking a shortcut
   box and pressing a combination only stages it (it must include a modifier;
   bare keys are rejected to avoid a global hotkey firing on every keystroke
-  system-wide); the save folder from 参照... is staged the same way. OK calls
-  `HotkeyCoordinator.TryApply`, then writes `SaveFolder` and saves
-  `settings.json`; キャンセル, `Esc`, or the title-bar close button discards the
-  staged values. Shown with `Show()`, so OK/キャンセル call `Close()` instead of
+  system-wide); the save folder from Browse... is staged the same way. OK
+  calls `HotkeyCoordinator.TryApply`, then writes `SaveFolder` and saves
+  `settings.json`; Cancel, `Esc`, or the title-bar close button discards
+  edits not yet applied. If OK applies the settings but writing
+  `settings.json` fails, the dialog stays open with an error and the new
+  settings stay in effect for this session even if Cancel is then pressed.
+  Shown with `Show()`, so OK/Cancel call `Close()` instead of
   setting `DialogResult` (see the DialogResult gotcha below). The shortcut
   boxes let Tab/Shift+Tab/Enter/Esc through unhandled so focus navigation and
   `IsDefault`/`IsCancel` still work while a box has focus.
@@ -381,7 +396,8 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   frees the full-screen snapshot and clears its in-progress flag.
 - **`CountdownWindow`** — for the delayed-capture path. A small, separate,
   click-through, real-`AllowsTransparency` window showing just the countdown
-  number. See the "click-through isn't enough" gotcha below for why this
+  number. See the "`WS_EX_TRANSPARENT` (click-through) does not fix Z-order" gotcha
+  below for why this
   exists instead of keeping the big overlay up.
 - **`EditorWindow`** — the annotation editor. Tools: Select (rubber-band
   marquee, also supports Shift+click to toggle items in/out of a
@@ -445,8 +461,8 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   demand — mostly redundant with the auto-save, but gives the user an
   explicit "saved" moment — while `Ctrl+E` (`SaveToFile`) is "Save As": it
   always prompts for a destination. A `Menu` above the toolbar (File/Edit)
-  exposes these plus 読み込み (open an existing image file into a new
-  `EditorWindow`, reusing `_saveFolder`) and 終了 (`Close()` — just this
+  exposes these plus Open... (open an existing image file into a new
+  `EditorWindow`, reusing `_saveFolder`) and Close (`Close()` — just this
   window, not the tray-resident app). The gear button at the end of the
   toolbar (`OnSettingsClick`) opens the same `SettingsWindow` the tray menu
   does, via `((App)Application.Current).HotkeyCoordinator`.

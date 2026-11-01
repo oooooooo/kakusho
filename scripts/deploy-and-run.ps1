@@ -1,12 +1,12 @@
 <#
 Mirrors the WSL-tracked src/test/scripts to the local Windows build path,
 builds (which self-signs Kakusho.exe via the AfterTargets="Build" hook in
-Kakusho.csproj -- see scripts/Sign-Kakusho.ps1 and CLAUDE.md's "Self-signing as
+Kakusho.csproj -- see scripts/Sign-Kakusho.ps1 and AGENTS.md's "Self-signing as
 a partial workaround" section), then launches the result and reports whether
 it's actually running.
 
 Run from an ordinary (non-admin) PowerShell -- no elevation needed here as
-long as the one-time elevated setup (see CLAUDE.md) has already been done on
+long as the one-time elevated setup (see AGENTS.md) has already been done on
 this machine.
 
 Note: $ErrorActionPreference = "Stop" does NOT make PowerShell treat a

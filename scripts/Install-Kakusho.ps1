@@ -6,8 +6,8 @@ Startup folder, so Windows launches it at logon with no shell attached to it.
 Why install a *copy* instead of pointing the Startup shortcut straight at the
 build output: a running instance keeps Kakusho.exe/dll locked, so an
 always-on instance running out of the build folder would make the next
-`dotnet build` fail. Only one Kakusho runs per user, though, so the two still
-can't run side by side: deploy-and-run.ps1 stops the installed copy before it
+`dotnet build` fail. Only one Kakusho runs per Windows session, though, so the
+two still can't run side by side: deploy-and-run.ps1 stops the installed copy before it
 builds. To bring it back, quit the dev build first and then re-run this
 script -- this script only stops the installed copy, and while a dev build
 is still running the freshly started installed copy exits as a duplicate.

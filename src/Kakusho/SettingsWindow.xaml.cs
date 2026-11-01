@@ -12,7 +12,7 @@ namespace Kakusho;
 /// <summary>
 /// A standard OK/Cancel settings dialog: edits are only staged here, and nothing
 /// is registered or saved until OK. Shown with Show() rather than ShowDialog()
-/// (see CLAUDE.md's DialogResult gotcha), so OK/Cancel just close the window
+/// (see AGENTS.md's DialogResult gotcha), so OK/Cancel just close the window
 /// instead of setting DialogResult.
 /// </summary>
 public partial class SettingsWindow : Window

@@ -34,7 +34,7 @@
   <!--
     Best-effort self-sign so a freshly-built exe is more likely to survive
     Smart App Control. Non-fatal: needs a one-time elevated setup run first
-    (see CLAUDE.md's "Self-signing as a partial workaround"); until that's
+    (see AGENTS.md's "Self-signing as a partial workaround"); until that's
     done this just warns instead of failing the build.
   -->
   <!--

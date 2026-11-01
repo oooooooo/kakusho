@@ -1,7 +1,7 @@
 <#
 Self-signs a Kakusho.exe build with a locally trusted code-signing certificate,
 to see whether Smart App Control treats a signed build more leniently than an
-unsigned one (see CLAUDE.md's "Self-signing as a partial workaround" section
+unsigned one (see AGENTS.md's "Self-signing as a partial workaround" section
 for the full background -- there's no guarantee this unblocks SAC, since its
 decision leans heavily on cloud reputation, not just local Authenticode
 trust).
@@ -46,7 +46,7 @@ Write-Host "== 1. Locating signtool.exe =="
 $signtool = Find-SignTool
 if (-not $signtool) {
     if (-not $isElevated) {
-        throw "signtool.exe not found, and this isn't running elevated so it can't install the Windows SDK. Run 'C:\kakusho-local\scripts\Sign-Kakusho.ps1' once from an admin PowerShell to complete one-time setup (see CLAUDE.md)."
+        throw "signtool.exe not found, and this isn't running elevated so it can't install the Windows SDK. Run 'C:\kakusho-local\scripts\Sign-Kakusho.ps1' once from an admin PowerShell to complete one-time setup (see AGENTS.md)."
     }
     Write-Host "signtool.exe not found, installing Windows SDK (this can take a while)..."
     winget install --id Microsoft.WindowsSDK.10.0.26100 -e --accept-package-agreements --accept-source-agreements
@@ -85,7 +85,7 @@ foreach ($storeName in 'Root', 'TrustedPublisher') {
     }
 
     if (-not $isElevated) {
-        throw "Certificate isn't registered in LocalMachine\$storeName yet, and this isn't running elevated. Run 'C:\kakusho-local\scripts\Sign-Kakusho.ps1' once from an admin PowerShell to complete one-time setup (see CLAUDE.md)."
+        throw "Certificate isn't registered in LocalMachine\$storeName yet, and this isn't running elevated. Run 'C:\kakusho-local\scripts\Sign-Kakusho.ps1' once from an admin PowerShell to complete one-time setup (see AGENTS.md)."
     }
 
     $writeStore = [System.Security.Cryptography.X509Certificates.X509Store]::new($storeName, 'LocalMachine')
