@@ -3,3 +3,7 @@ obj/
 *.user
 dist/
 publish/
+
+# Per-machine Claude Code settings (local command allowlists). Ignored here too,
+# not just by a global gitignore, so a clone without one can't commit it.
+.claude/settings.local.json
