@@ -39,7 +39,7 @@ public partial class App : Application
             _singleInstanceMutex.Dispose();
             _singleInstanceMutex = null;
             MessageBox.Show(
-                "Kakusho はすでに起動しています。タスクトレイのアイコンから操作してください。",
+                Strings.AlreadyRunning,
                 "Kakusho",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -77,7 +77,7 @@ public partial class App : Application
             _trayIcon.ShowBalloonTip(
                 3000,
                 "Kakusho",
-                "一部のショートカットキーが他のアプリと競合したため登録できませんでした。トレイメニューの「設定」から変更できます。",
+                Strings.HotkeyConflictAtStartup,
                 ToolTipIcon.Warning);
         }
     }
@@ -105,7 +105,7 @@ public partial class App : Application
         _trayIcon?.ShowBalloonTip(
             3000,
             "Kakusho",
-            $"エラーが発生しましたが、アプリは動作を続けます: {e.Exception.Message}",
+            Strings.UnhandledError(e.Exception.Message),
             ToolTipIcon.Error);
     }
 }

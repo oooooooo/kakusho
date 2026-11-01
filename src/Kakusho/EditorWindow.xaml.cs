@@ -1079,7 +1079,7 @@ public partial class EditorWindow : Window
     {
         var dialog = new SaveFileDialog
         {
-            Filter = "PNG 画像 (*.png)|*.png",
+            Filter = Strings.PngFilter,
             FileName = $"{_fileNamePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.png",
         };
 
@@ -1093,7 +1093,7 @@ public partial class EditorWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Filter = "画像ファイル (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp",
+            Filter = Strings.ImageFilter,
         };
 
         if (dialog.ShowDialog() != true)

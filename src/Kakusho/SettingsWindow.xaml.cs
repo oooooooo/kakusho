@@ -56,14 +56,14 @@ public partial class SettingsWindow : Window
     private void OnCaptureNowGotFocus(object sender, RoutedEventArgs e)
     {
         StatusText.Text = string.Empty;
-        CaptureNowBox.Text = "キーを押してください...";
+        CaptureNowBox.Text = Strings.PressKeys;
     }
 
     private void OnCaptureNowLostFocus(object sender, RoutedEventArgs e) => RefreshBoxes();
 
     private void OnCaptureNowKeyDown(object sender, KeyEventArgs e)
     {
-        if (TryReadHotkey(e, otherBinding: _captureDelayed, otherName: "5秒後にキャプチャ") is { } binding)
+        if (TryReadHotkey(e, otherBinding: _captureDelayed, otherName: Strings.CaptureDelayed) is { } binding)
         {
             _captureNow = binding;
             RefreshBoxes();
@@ -73,14 +73,14 @@ public partial class SettingsWindow : Window
     private void OnCaptureDelayedGotFocus(object sender, RoutedEventArgs e)
     {
         StatusText.Text = string.Empty;
-        CaptureDelayedBox.Text = "キーを押してください...";
+        CaptureDelayedBox.Text = Strings.PressKeys;
     }
 
     private void OnCaptureDelayedLostFocus(object sender, RoutedEventArgs e) => RefreshBoxes();
 
     private void OnCaptureDelayedKeyDown(object sender, KeyEventArgs e)
     {
-        if (TryReadHotkey(e, otherBinding: _captureNow, otherName: "今すぐキャプチャ") is { } binding)
+        if (TryReadHotkey(e, otherBinding: _captureNow, otherName: Strings.CaptureNow) is { } binding)
         {
             _captureDelayed = binding;
             RefreshBoxes();
@@ -105,7 +105,7 @@ public partial class SettingsWindow : Window
         {
             // The new settings are already in effect for this session; only
             // persisting them failed, so say that rather than pretending OK failed.
-            StatusText.Text = $"設定は反映されましたが、設定ファイルに保存できませんでした: {ex.Message}";
+            StatusText.Text = Strings.SettingsSaveFailed(ex.Message);
             return;
         }
 
@@ -141,20 +141,20 @@ public partial class SettingsWindow : Window
         {
             // A global hotkey with no modifier would fire on every ordinary
             // keystroke system-wide.
-            StatusText.Text = "Ctrl・Alt・Shift・Win のいずれかを含めてください";
+            StatusText.Text = Strings.ModifierRequired;
             return null;
         }
 
         var binding = new HotkeyBinding(modifiers, (uint)KeyInterop.VirtualKeyFromKey(key));
         if (binding.Matches(otherBinding.Modifiers, otherBinding.Key))
         {
-            StatusText.Text = $"そのキーは「{otherName}」で使用中です";
+            StatusText.Text = Strings.KeyUsedBy(otherName);
             return null;
         }
 
         if (!_coordinator.IsAvailable(binding))
         {
-            StatusText.Text = "そのキーは他のアプリで使用されているため使えません";
+            StatusText.Text = Strings.KeyUsedByOtherApp;
             return null;
         }
 

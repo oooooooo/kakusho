@@ -294,6 +294,16 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   can't register the hotkeys the first one owns, so it would only add an
   inert tray icon. This is also why `deploy-and-run.ps1` stops *every*
   Kakusho, the installed resident copy included.
+- **`Strings`** — every user-visible string as an English/Japanese pair,
+  picked once at startup from `CultureInfo.CurrentUICulture` (Japanese if
+  the Windows display language is Japanese, English otherwise;
+  `KAKUSHO_UI_LANGUAGE=en|ja` overrides it for testing). XAML uses
+  `{x:Static local:Strings.Name}`. Deliberately not `.resx`: the SDK's
+  command-line build doesn't generate the strongly typed resource class
+  (only Visual Studio's designer does). `StringsTests` reflects over every
+  member to check no English string contains Japanese and none is empty in
+  either language, so new entries are covered automatically. Never put UI
+  text inline in code or XAML.
 - **`HotkeyManager`** — thin wrapper around `RegisterHotKey`/`UnregisterHotKey`
   via a message-only `HwndSource`. `Register` returns a nullable id (null =
   another app already owns that combination). Every registration adds
@@ -322,8 +332,9 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   change from `SettingsWindow` is picked up by the next capture immediately.
 - **`TrayIconFactory`** — builds the `NotifyIcon` + context menu. The two
   capture items carry the *current* hotkey as a suffix (e.g.
-  `今すぐキャプチャ (Ctrl+Shift+S)`); that suffix is rebuilt from
-  `HotkeyCoordinator.Settings` on the menu's `Opening` event
+  `Capture now (Ctrl+Shift+S)` / `今すぐキャプチャ (Ctrl+Shift+S)`); that
+  suffix is rebuilt from `HotkeyCoordinator.Settings` on the menu's
+  `Opening` event
   (not on settings-window close, since the editor's gear button opens a
   settings window the tray knows nothing about). Double-clicking the icon
   starts an immediate capture. The tray icon itself is

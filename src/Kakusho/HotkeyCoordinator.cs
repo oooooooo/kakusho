@@ -66,7 +66,7 @@ public sealed class HotkeyCoordinator
     {
         if (captureNow.Matches(captureDelayed.Modifiers, captureDelayed.Key))
         {
-            error = "「今すぐキャプチャ」と「5秒後にキャプチャ」に同じキーは割り当てられません";
+            error = Strings.SameKeyForBoth;
             return false;
         }
 
@@ -113,8 +113,8 @@ public sealed class HotkeyCoordinator
             }
 
             error = nowFailed
-                ? "「今すぐキャプチャ」のキーは他のアプリで使用されているため登録できませんでした"
-                : "「5秒後にキャプチャ」のキーは他のアプリで使用されているため登録できませんでした";
+                ? Strings.KeyTakenOnApply(Strings.CaptureNow)
+                : Strings.KeyTakenOnApply(Strings.CaptureDelayed);
             return false;
         }
 

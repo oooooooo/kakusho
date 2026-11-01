@@ -16,9 +16,9 @@ internal static class TrayIconFactory
         menu.Items.Add(captureNowItem);
         menu.Items.Add(captureDelayedItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("設定...", null, (_, _) => onSettings());
+        menu.Items.Add(Strings.SettingsMenuItem, null, (_, _) => onSettings());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("終了", null, (_, _) => onExit());
+        menu.Items.Add(Strings.Exit, null, (_, _) => onExit());
 
         var icon = new NotifyIcon
         {
@@ -41,9 +41,9 @@ internal static class TrayIconFactory
         return icon;
     }
 
-    private static string CaptureNowLabel(HotkeyCoordinator c) => $"今すぐキャプチャ ({c.Settings.CaptureNow.ToDisplayString()})";
+    private static string CaptureNowLabel(HotkeyCoordinator c) => $"{Strings.CaptureNow} ({c.Settings.CaptureNow.ToDisplayString()})";
 
-    private static string CaptureDelayedLabel(HotkeyCoordinator c) => $"5秒後にキャプチャ ({c.Settings.CaptureDelayed.ToDisplayString()})";
+    private static string CaptureDelayedLabel(HotkeyCoordinator c) => $"{Strings.CaptureDelayed} ({c.Settings.CaptureDelayed.ToDisplayString()})";
 
     private static Icon CreateIcon()
     {
