@@ -194,6 +194,11 @@
                 </Button>
             </ToolBar>
         </ToolBarTray>
+        <!-- Shown while the auto-save file can't be written; see ShowSaveResult. -->
+        <Border Name="SaveErrorBar" DockPanel.Dock="Bottom" Background="#FFFDE7E9"
+                BorderBrush="#FFE81123" BorderThickness="0,1,0,0" Padding="8,4" Visibility="Collapsed">
+            <TextBlock Name="SaveErrorText" TextWrapping="Wrap" Foreground="#FFA4262C"/>
+        </Border>
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
             <Grid Name="ImageContainer">
                 <Image Name="CapturedImage" Stretch="None"/>

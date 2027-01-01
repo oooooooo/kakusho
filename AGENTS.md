@@ -478,7 +478,12 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   `Bitmap` for everything else, and — when `EditorWindow` passes its
   `_autoSaveFilePath` — a `CF_HDROP` file-drop entry pointing at that same
   auto-saved file, for apps that only paste images by file path, e.g.
-  terminal image-paste bridges like Claude Code's CLI).
+  terminal image-paste bridges like Claude Code's CLI). `TryWritePng` writes
+  to `<path>.tmp` and moves it into place, so a failed write never leaves a
+  truncated PNG, and returns the error message; `SetClipboard` passes that
+  back so `EditorWindow` can show its `SaveErrorBar` (the README promises
+  there's no need to save, so a failed auto-save must not be silent). The
+  bar hides again on the next successful save.
 - **`ArrowGeometry`** — pure point math (no WPF types) for the arrow shape,
   kept free of UI dependencies specifically so it's unit-testable. Shaft
   thickness is independent of arrow length by construction (resizing an

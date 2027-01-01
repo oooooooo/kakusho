@@ -61,9 +61,11 @@ public static class ImageUtils
     ///
     /// A failed save never blocks the clipboard: the image formats are what the user
     /// actually asked for by taking a capture, and losing them because a folder went
-    /// missing looks exactly like the app doing nothing at all.
+    /// missing looks exactly like the app doing nothing at all. The save error is
+    /// returned instead (null when the file was written or none was requested), so
+    /// the caller can tell the user the file on disk is now stale.
     /// </summary>
-    public static void SetClipboard(BitmapSource image, string? filePath = null)
+    public static string? SetClipboard(BitmapSource image, string? filePath = null)
     {
         var pngBytes = EncodeAsPng(image);
 
@@ -71,33 +73,56 @@ public static class ImageUtils
         dataObject.SetData("PNG", new MemoryStream(pngBytes), false);
         dataObject.SetData(System.Windows.DataFormats.Bitmap, image);
 
-        if (filePath is not null && TryWritePng(pngBytes, filePath))
+        string? saveError = null;
+        if (filePath is not null)
         {
-            var files = new System.Collections.Specialized.StringCollection();
-            files.Add(filePath);
-            dataObject.SetFileDropList(files);
+            if (TryWritePng(pngBytes, filePath, out saveError))
+            {
+                var files = new System.Collections.Specialized.StringCollection();
+                files.Add(filePath);
+                dataObject.SetFileDropList(files);
+            }
         }
 
         Clipboard.SetDataObject(dataObject, true);
+        return saveError;
     }
 
     /// <summary>
     /// Writes <paramref name="pngBytes"/> to <paramref name="filePath"/>, creating the
     /// containing directory. Reports failure instead of throwing so callers can degrade
     /// rather than abort — the save folder is user-configured and can point at a
-    /// detached drive, a deleted folder, or somewhere the process can't write.
+    /// detached drive, a deleted folder, a full disk, or somewhere the process
+    /// can't write (e.g. Documents under Controlled Folder Access).
+    ///
+    /// Writes to a temporary file next to the target and then moves it into place,
+    /// so a write that fails halfway leaves the previous version intact instead of
+    /// a truncated PNG.
     /// </summary>
-    public static bool TryWritePng(byte[] pngBytes, string filePath)
+    public static bool TryWritePng(byte[] pngBytes, string filePath, out string? error)
     {
+        var tempPath = filePath + ".tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-            File.WriteAllBytes(filePath, pngBytes);
+            File.WriteAllBytes(tempPath, pngBytes);
+            File.Move(tempPath, filePath, overwrite: true);
+            error = null;
             return true;
         }
         catch (Exception ex) when (
             ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
+            try
+            {
+                File.Delete(tempPath);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // Best effort: the original failure is what the user needs to hear about.
+            }
+
+            error = ex.Message;
             return false;
         }
     }

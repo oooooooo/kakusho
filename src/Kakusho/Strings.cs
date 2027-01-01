@@ -167,6 +167,15 @@ public static class Strings
 
     public static string SettingsTooltip => T("Settings", "設定");
 
+    // Saving
+    public static string AutoSaveFailed(string path, string reason) => T(
+        $"Couldn't save to {path}: {reason} The clipboard has the latest image, but the file doesn't. Change the save folder in Settings, or use Save As.",
+        $"{path} に保存できませんでした: {reason} クリップボードには最新の画像がありますが、ファイルは更新されていません。設定で保存先を変えるか、「名前を付けて保存」を使ってください。");
+
+    public static string SaveAsFailed(string path, string reason) => T(
+        $"Couldn't save to {path}: {reason}",
+        $"{path} に保存できませんでした: {reason}");
+
     // File dialogs
     public static string PngFilter => T("PNG image (*.png)|*.png", "PNG 画像 (*.png)|*.png");
 

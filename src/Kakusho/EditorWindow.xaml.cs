@@ -269,7 +269,24 @@ public partial class EditorWindow : Window
         return rtb;
     }
 
-    private void RefreshClipboard() => ImageUtils.SetClipboard(RenderComposite(), _autoSaveFilePath);
+    private void RefreshClipboard() => ShowSaveResult(ImageUtils.SetClipboard(RenderComposite(), _autoSaveFilePath));
+
+    /// <summary>
+    /// The README tells users there's no need to save, so a failed auto-save must not
+    /// be silent: they'd close the editor and only later find the file missing or
+    /// stale. The bar stays up until a later save succeeds.
+    /// </summary>
+    private void ShowSaveResult(string? saveError)
+    {
+        if (saveError is null)
+        {
+            SaveErrorBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        SaveErrorText.Text = Strings.AutoSaveFailed(_autoSaveFilePath, saveError);
+        SaveErrorBar.Visibility = Visibility.Visible;
+    }
 
     private void OnToolButtonClick(object sender, RoutedEventArgs e)
     {
@@ -1079,7 +1096,11 @@ public partial class EditorWindow : Window
     /// this mostly just gives Ctrl+S/the toolbar save icon a definite, user-triggered
     /// "yes, it's saved" moment rather than relying entirely on the implicit auto-save.
     /// </summary>
-    private void OverwriteSave() => File.WriteAllBytes(_autoSaveFilePath, ImageUtils.EncodeAsPng(RenderComposite()));
+    private void OverwriteSave()
+    {
+        ImageUtils.TryWritePng(ImageUtils.EncodeAsPng(RenderComposite()), _autoSaveFilePath, out var error);
+        ShowSaveResult(error);
+    }
 
     /// <summary>"Save As": always prompts for a destination, unlike <see cref="OverwriteSave"/>.</summary>
     private void SaveToFile()
@@ -1090,9 +1111,12 @@ public partial class EditorWindow : Window
             FileName = $"{_fileNamePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.png",
         };
 
-        if (dialog.ShowDialog() == true)
+        if (dialog.ShowDialog() == true
+            && !ImageUtils.TryWritePng(ImageUtils.EncodeAsPng(RenderComposite()), dialog.FileName, out var error))
         {
-            File.WriteAllBytes(dialog.FileName, ImageUtils.EncodeAsPng(RenderComposite()));
+            System.Windows.MessageBox.Show(
+                this, Strings.SaveAsFailed(dialog.FileName, error!), "Kakusho",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
