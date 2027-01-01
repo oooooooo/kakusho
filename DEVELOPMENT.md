@@ -58,14 +58,17 @@ re-run `Install-Kakusho.ps1`.
 
 ## Release
 
+Set `<Version>` in `src/Kakusho/Kakusho.csproj` to the new version, so local
+builds show it in the Settings title, commit and push that, then tag it:
+
 ```bash
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 The tag triggers `.github/workflows/release.yml`, which builds the installer
-and attaches it with its SHA256 to a GitHub release. The version comes from
-the tag, so nothing in the repo needs bumping. Only tags starting with `v`
+and attaches it with its SHA256 to a GitHub release. The released
+version comes from the tag alone. Only tags starting with `v`
 trigger it, and those must be shaped like `vX.Y.Z` (optionally `-suffix`) or
 the workflow fails. A suffixed tag (e.g. `v1.0.0-beta.1`) is still published
 as a normal release, not a pre-release.

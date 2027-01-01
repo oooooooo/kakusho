@@ -202,8 +202,9 @@ actual interactive behavior.
 `git push` a `vX.Y.Z` tag → the release workflow publishes a self-contained
 `win-x64` build, wraps it with Inno Setup, and attaches the installer +
 SHA256 to a GitHub release. The version is derived from the tag alone
-(`-p:Version=`), so nothing in the repo needs bumping first — the `<Version>`
-in `Kakusho.csproj` is only the local-build fallback.
+(`-p:Version=`), so a release doesn't depend on the `<Version>` in
+`Kakusho.csproj`. Local builds do use it, and the Settings title shows it, so
+set it to the new version before tagging.
 
 Things that took a round of debugging to get right, and will again if changed:
 

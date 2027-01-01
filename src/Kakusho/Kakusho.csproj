@@ -20,7 +20,7 @@
       The rest is what shows up in the exe's file properties and in the
       "Apps & features" entry the Inno installer creates.
     -->
-    <Version>0.1.0</Version>
+    <Version>0.4.0</Version>
     <Product>Kakusho</Product>
     <Authors>oooooooo</Authors>
     <Company>oooooooo</Company>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 
 namespace Kakusho;
 
@@ -33,6 +34,10 @@ public static class Strings
             _ => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja",
         };
 
+    // Builds from a git checkout append "+<commit hash>", which users don't need.
+    private static readonly string Version = typeof(Strings).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+
     private static string T(string english, string japanese) => UseJapanese ? japanese : english;
 
     // App-level notifications
@@ -58,7 +63,7 @@ public static class Strings
     public static string Exit => T("Exit", "終了");
 
     // Settings window
-    public static string SettingsTitle => T("Kakusho - Settings", "Kakusho - 設定");
+    public static string SettingsTitle => T($"Kakusho {Version} - Settings", $"Kakusho {Version} - 設定");
 
     public static string ShortcutsHeading => T("Shortcuts", "ショートカットキー");
 

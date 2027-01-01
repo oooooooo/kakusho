@@ -63,6 +63,15 @@ public class StringsTests
     }
 
     [Fact]
+    public void SettingsTitleShowsTheAppVersion()
+    {
+        var version = typeof(Strings).Assembly.GetName().Version!.ToString(fieldCount: 3);
+
+        Assert.Equal($"Kakusho {version} - 設定", Collect(japanese: true).Single(s => s.Name == nameof(Strings.SettingsTitle)).Value);
+        Assert.Equal($"Kakusho {version} - Settings", Collect(japanese: false).Single(s => s.Name == nameof(Strings.SettingsTitle)).Value);
+    }
+
+    [Fact]
     public void JapaneseCaptureLabelsMatchWhatTheReadmeDescribes()
     {
         var japanese = Collect(japanese: true).ToDictionary(s => s.Name, s => s.Value);
