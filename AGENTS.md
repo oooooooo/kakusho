@@ -354,9 +354,10 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   running exe's own path, reusing the icon embedded via `<ApplicationIcon>`
   (see "App icon" above) rather than keeping a second copy of it anywhere.
 - **`SettingsWindow`** — a standard OK/Cancel dialog. Clicking a shortcut
-  box and pressing a combination only stages it (it must include a modifier;
-  bare keys are rejected to avoid a global hotkey firing on every keystroke
-  system-wide); the save folder from Browse... is staged the same way. OK
+  box and pressing a combination only stages it. It must include Ctrl, Alt,
+  or Win (`HotkeyBinding.HasRequiredModifier`): a bare key, or Shift plus a
+  letter, would swallow ordinary typing system-wide. `AppSettings.LoadFrom`
+  applies the same rule to a hand-edited `settings.json`; the save folder from Browse... is staged the same way. OK
   calls `HotkeyCoordinator.TryApply`, then writes `SaveFolder` and saves
   `settings.json`; Cancel, `Esc`, or the title-bar close button discards
   edits not yet applied. If OK applies the settings but writing

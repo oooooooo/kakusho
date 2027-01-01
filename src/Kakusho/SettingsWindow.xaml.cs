@@ -136,16 +136,13 @@ public partial class SettingsWindow : Window
             return null;
         }
 
-        var modifiers = ToHotkeyModifiers(current);
-        if (modifiers == default)
+        var binding = new HotkeyBinding(ToHotkeyModifiers(current), (uint)KeyInterop.VirtualKeyFromKey(key));
+        if (!binding.HasRequiredModifier)
         {
-            // A global hotkey with no modifier would fire on every ordinary
-            // keystroke system-wide.
             StatusText.Text = Strings.ModifierRequired;
             return null;
         }
 
-        var binding = new HotkeyBinding(modifiers, (uint)KeyInterop.VirtualKeyFromKey(key));
         if (binding.Matches(otherBinding.Modifiers, otherBinding.Key))
         {
             StatusText.Text = Strings.KeyUsedBy(otherName);

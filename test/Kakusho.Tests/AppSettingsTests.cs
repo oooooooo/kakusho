@@ -121,4 +121,34 @@ public class AppSettingsTests
             File.Delete(path);
         }
     }
+
+    [Theory]
+    [InlineData(HotkeyManager.Modifiers.Shift, false)]
+    [InlineData((HotkeyManager.Modifiers)0, false)]
+    [InlineData(HotkeyManager.Modifiers.Control, true)]
+    [InlineData(HotkeyManager.Modifiers.Alt | HotkeyManager.Modifiers.Shift, true)]
+    [InlineData(HotkeyManager.Modifiers.Win | HotkeyManager.Modifiers.Shift, true)]
+    public void OnlyCtrlAltOrWinMakeAUsableGlobalHotkey(HotkeyManager.Modifiers modifiers, bool expected)
+    {
+        Assert.Equal(expected, new HotkeyBinding(modifiers, VirtualKeys.S).HasRequiredModifier);
+    }
+
+    [Fact]
+    public void LoadFromReplacesAShiftOnlyBindingWithTheDefault()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"kakusho-settings-shift-{Guid.NewGuid()}.json");
+        try
+        {
+            new AppSettings { CaptureNow = new HotkeyBinding(HotkeyManager.Modifiers.Shift, VirtualKeys.S) }.SaveTo(path);
+
+            var loaded = AppSettings.LoadFrom(path);
+            var defaults = new AppSettings();
+
+            Assert.True(loaded.CaptureNow.Matches(defaults.CaptureNow.Modifiers, defaults.CaptureNow.Key));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

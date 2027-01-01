@@ -63,8 +63,8 @@ public static class Strings
     public static string ShortcutsHeading => T("Shortcuts", "ショートカットキー");
 
     public static string ShortcutsHint => T(
-        "Click a box, then press the key combination to assign (it must include Ctrl, Alt, Shift, or Win).",
-        "ボックスをクリックしてから、割り当てたいキーの組み合わせを押してください(Ctrl・Alt・Shift・Win のいずれかを含める必要があります)。");
+        "Click a box, then press the key combination to assign (it must include Ctrl, Alt, or Win).",
+        "ボックスをクリックしてから、割り当てたいキーの組み合わせを押してください(Ctrl・Alt・Win のいずれかを含める必要があります)。");
 
     public static string SaveFolderHeading => T("Save folder", "保存先フォルダ");
 
@@ -81,8 +81,8 @@ public static class Strings
     public static string PressKeys => T("Press a key combination...", "キーを押してください...");
 
     public static string ModifierRequired => T(
-        "Include Ctrl, Alt, Shift, or Win.",
-        "Ctrl・Alt・Shift・Win のいずれかを含めてください");
+        "Include Ctrl, Alt, or Win. Shift alone isn't enough, since it would take over ordinary typing.",
+        "Ctrl・Alt・Win のいずれかを含めてください。Shift だけでは、通常の文字入力を奪ってしまうため使えません");
 
     public static string KeyUsedBy(string actionName) => T(
         $"That combination is already used by \"{actionName}\".",

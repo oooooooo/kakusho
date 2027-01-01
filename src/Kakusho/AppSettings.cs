@@ -23,6 +23,14 @@ public sealed class HotkeyBinding
 
     public bool Matches(HotkeyManager.Modifiers modifiers, uint key) => Modifiers == modifiers && Key == key;
 
+    /// <summary>
+    /// A global hotkey needs Ctrl, Alt, or Win. Shift alone isn't enough: Shift+A
+    /// would swallow every capital A typed anywhere in Windows, and no modifier at
+    /// all would swallow the plain key.
+    /// </summary>
+    public bool HasRequiredModifier =>
+        (Modifiers & (HotkeyManager.Modifiers.Control | HotkeyManager.Modifiers.Alt | HotkeyManager.Modifiers.Win)) != 0;
+
     public string ToDisplayString()
     {
         var parts = new List<string>();
@@ -131,14 +139,22 @@ public sealed class AppSettings
     /// <summary>
     /// JSON happily deserializes an explicit <c>null</c> over a property's default.
     /// A null hotkey binding throws inside App.OnStartup before the tray icon exists,
-    /// leaving a resident process with no UI at all; a null or relative save folder
+    /// leaving a resident process with no UI at all; a hand-edited binding without
+    /// Ctrl/Alt/Win would hijack ordinary typing; a null or relative save folder
     /// makes every capture fail (or land relative to the working directory).
     /// </summary>
     private AppSettings WithDefaultsForMissingValues()
     {
         var defaults = new AppSettings();
-        CaptureNow ??= defaults.CaptureNow;
-        CaptureDelayed ??= defaults.CaptureDelayed;
+        if (CaptureNow is not { HasRequiredModifier: true })
+        {
+            CaptureNow = defaults.CaptureNow;
+        }
+
+        if (CaptureDelayed is not { HasRequiredModifier: true })
+        {
+            CaptureDelayed = defaults.CaptureDelayed;
+        }
         if (string.IsNullOrWhiteSpace(SaveFolder) || !Path.IsPathFullyQualified(SaveFolder))
         {
             SaveFolder = defaults.SaveFolder;
