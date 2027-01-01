@@ -32,7 +32,9 @@ The editor opens with the capture. Annotations can be moved and resized
   clipboard and saved as a PNG, and both are updated on every edit. The file
   goes to Documents by default, named after the captured window's title and
   the time. If Documents is synced to OneDrive, so are your captures. If the
-  file can't be saved, the editor says so at the bottom.
+  file can't be saved, the editor says so at the bottom. If another app is
+  using the clipboard and the image can't be copied, a "Copy image" button
+  appears there.
 - `Ctrl+S` re-saves that file; `Ctrl+E` saves a copy elsewhere.
 - The clipboard also carries the file itself, so apps that only accept a
   pasted file (e.g. Claude Code's CLI) work too.

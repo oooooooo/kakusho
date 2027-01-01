@@ -35,6 +35,9 @@ public class ImageUtilsClipboardTests
         return source;
     }
 
+    private static void Copy(string? filePath) =>
+        SharedClipboard.RetryWhileBusy(() => ImageUtils.SetClipboard(MakeComposite(), filePath).Copied);
+
     private static string TempPngPath() =>
         Path.Combine(Path.GetTempPath(), "kakusho-tests", $"{Guid.NewGuid():N}.png");
 
@@ -44,7 +47,7 @@ public class ImageUtilsClipboardTests
         var path = TempPngPath();
         try
         {
-            Sta.Run(() => ImageUtils.SetClipboard(MakeComposite(), path));
+            Sta.Run(() => Copy(path));
 
             Assert.True(File.Exists(path), $"expected the auto-save file at {path}");
             Assert.NotEmpty(File.ReadAllBytes(path));
@@ -65,11 +68,21 @@ public class ImageUtilsClipboardTests
         object? image = null;
         Sta.Run(() =>
         {
-            ImageUtils.SetClipboard(MakeComposite(), filePath: null);
+            Copy(filePath: null);
             image = SharedClipboard.ReadWhenFree(() => FormsClipboard.GetImage());
         });
 
         Assert.NotNull(image);
+    }
+
+    [Fact]
+    public void SetClipboard_SucceedsWhenAnotherAppReadsTheImageRightAway()
+    {
+        var result = default(ClipboardResult);
+        Sta.Run(() => SharedClipboard.WhileAnotherReadsTheNextChange(
+            () => result = ImageUtils.SetClipboard(MakeComposite())));
+
+        Assert.True(result.Copied);
     }
 
     [Fact]
@@ -78,8 +91,8 @@ public class ImageUtilsClipboardTests
         var present = false;
         Sta.Run(() =>
         {
-            ImageUtils.SetClipboard(MakeComposite(), filePath: null);
-            present = WpfClipboard.GetDataObject()?.GetDataPresent("PNG") == true;
+            Copy(filePath: null);
+            SharedClipboard.RetryWhileBusy(() => present = WpfClipboard.GetDataObject()?.GetDataPresent("PNG") == true);
         });
 
         Assert.True(present);
@@ -108,7 +121,7 @@ public class ImageUtilsClipboardTests
         {
             Sta.Run(() =>
             {
-                ImageUtils.SetClipboard(MakeComposite(), path);
+                Copy(path);
                 image = SharedClipboard.ReadWhenFree(() => FormsClipboard.GetImage());
             });
 
@@ -131,8 +144,12 @@ public class ImageUtilsClipboardTests
         {
             Sta.Run(() =>
             {
-                ImageUtils.SetClipboard(MakeComposite(), path);
-                hasDrop = WpfClipboard.ContainsFileDropList();
+                Copy(path);
+                SharedClipboard.RetryWhileBusy(() =>
+                {
+                    hasDrop = WpfClipboard.ContainsFileDropList();
+                    return true;
+                });
             });
 
             Assert.False(hasDrop);
@@ -152,7 +169,7 @@ public class ImageUtilsClipboardTests
         {
             Sta.Run(() =>
             {
-                ImageUtils.SetClipboard(MakeComposite(), path);
+                Copy(path);
                 dropped = SharedClipboard.ReadWhenFree(() =>
                     WpfClipboard.GetFileDropList() is { Count: > 0 } files ? files.Cast<string>().ToArray() : null);
             });

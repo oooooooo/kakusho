@@ -269,7 +269,14 @@ public partial class EditorWindow : Window
         return rtb;
     }
 
-    private void RefreshClipboard() => ShowSaveResult(ImageUtils.SetClipboard(RenderComposite(), _autoSaveFilePath));
+    private void RefreshClipboard()
+    {
+        var result = ImageUtils.SetClipboard(RenderComposite(), _autoSaveFilePath);
+        ShowSaveResult(result.SaveError);
+        CopyErrorBar.Visibility = result.Copied ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnCopyAgainClick(object sender, RoutedEventArgs e) => RefreshClipboard();
 
     /// <summary>
     /// The README tells users there's no need to save, so a failed auto-save must not

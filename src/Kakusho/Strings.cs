@@ -167,10 +167,17 @@ public static class Strings
 
     public static string SettingsTooltip => T("Settings", "設定");
 
+    // Copying
+    public static string CopyFailed => T(
+        "Another app is using the clipboard, so the latest image wasn't copied.",
+        "ほかのアプリがクリップボードを使っているため、最新の画像をコピーできませんでした。");
+
+    public static string CopyAgain => T("Copy image", "画像をコピー");
+
     // Saving
     public static string AutoSaveFailed(string path, string reason) => T(
-        $"Couldn't save to {path}: {reason} The clipboard has the latest image, but the file doesn't. Change the save folder in Settings, or use Save As.",
-        $"{path} に保存できませんでした: {reason} クリップボードには最新の画像がありますが、ファイルは更新されていません。設定で保存先を変えるか、「名前を付けて保存」を使ってください。");
+        $"Couldn't save to {path}: {reason} The file doesn't have the latest image. Change the save folder in Settings, or use Save As.",
+        $"{path} に保存できませんでした: {reason} ファイルは最新の画像に更新されていません。設定で保存先を変えるか、「名前を付けて保存」を使ってください。");
 
     public static string SaveAsFailed(string path, string reason) => T(
         $"Couldn't save to {path}: {reason}",

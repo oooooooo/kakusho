@@ -1,6 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Drawing.Imaging;
@@ -9,8 +12,16 @@ using Clipboard = System.Windows.Clipboard;
 
 namespace Kakusho;
 
+/// <summary>
+/// <paramref name="Copied"/> is false when another program kept the clipboard open.
+/// <paramref name="SaveError"/> is null when the file was written or none was requested.
+/// </summary>
+public readonly record struct ClipboardResult(bool Copied, string? SaveError);
+
 public static class ImageUtils
 {
+    private const int ClipboardCantOpen = unchecked((int)0x800401D0); // CLIPBRD_E_CANT_OPEN
+
     /// <summary>
     /// Converts to a BitmapSource stamped at 96 DPI regardless of the source bitmap's
     /// own resolution, so 1 WPF device-independent pixel always equals 1 bitmap pixel
@@ -62,10 +73,12 @@ public static class ImageUtils
     /// A failed save never blocks the clipboard: the image formats are what the user
     /// actually asked for by taking a capture, and losing them because a folder went
     /// missing looks exactly like the app doing nothing at all. The save error is
-    /// returned instead (null when the file was written or none was requested), so
-    /// the caller can tell the user the file on disk is now stale.
+    /// returned instead, so the caller can tell the user the file on disk is now stale.
+    ///
+    /// Another program can have the clipboard open. If it's still open after about a
+    /// second of retries, the result says so, so the caller can offer to copy again.
     /// </summary>
-    public static string? SetClipboard(BitmapSource image, string? filePath = null)
+    public static ClipboardResult SetClipboard(BitmapSource image, string? filePath = null)
     {
         var pngBytes = EncodeAsPng(image);
 
@@ -84,9 +97,48 @@ public static class ImageUtils
             }
         }
 
-        Clipboard.SetDataObject(dataObject, true);
-        return saveError;
+        return new ClipboardResult(TryCopy(dataObject), saveError);
     }
+
+    /// <summary>
+    /// Not <c>SetDataObject(dataObject, copy: true)</c>: that first offers the data, then
+    /// stores it on the clipboard, retrying with Thread.Sleep. A program that reads the
+    /// image in between, as clipboard watchers do, keeps the clipboard open until
+    /// this thread hands over the data, which a sleeping thread never does, so both wait
+    /// until the retries run out. Join waits too, but lets such requests through.
+    /// </summary>
+    private static bool TryCopy(System.Windows.DataObject dataObject)
+    {
+        try
+        {
+            Clipboard.SetDataObject(dataObject, copy: false);
+        }
+        catch (COMException ex) when (ex.HResult == ClipboardCantOpen)
+        {
+            return false;
+        }
+
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            var result = OleFlushClipboard();
+            if (result != ClipboardCantOpen)
+            {
+                Marshal.ThrowExceptionForHR(result);
+                return true;
+            }
+
+            if (elapsed.Elapsed > TimeSpan.FromSeconds(1))
+            {
+                return false;
+            }
+
+            Thread.CurrentThread.Join(millisecondsTimeout: 10);
+        }
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int OleFlushClipboard();
 
     /// <summary>
     /// Writes <paramref name="pngBytes"/> to <paramref name="filePath"/>, creating the

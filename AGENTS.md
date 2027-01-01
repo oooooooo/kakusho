@@ -501,7 +501,10 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   truncated PNG, and returns the error message; `SetClipboard` passes that
   back so `EditorWindow` can show its `SaveErrorBar` (the README promises
   there's no need to save, so a failed auto-save must not be silent). The
-  bar hides again on the next successful save.
+  bar hides again on the next successful save. When another program keeps the
+  clipboard open for more than about 1 s, `SetClipboard` reports
+  `Copied: false` and `CopyErrorBar` offers a button to copy again. It doesn't
+  retry by itself: that could overwrite something the user copied meanwhile.
 - **`ArrowGeometry`** — pure point math (no WPF types) for the arrow shape,
   kept free of UI dependencies specifically so it's unit-testable. Shaft
   thickness is independent of arrow length by construction (resizing an
@@ -603,6 +606,11 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   writes its file on `Loaded` — so two same-second captures of one window
   don't keep overwriting each other.
 
+- **`Clipboard.SetDataObject(data, copy: true)` can deadlock with a clipboard
+  watcher for about a second, then throw `CLIPBRD_E_CANT_OPEN`.** See
+  `ImageUtils.TryCopy`, which stores the data itself and keeps answering the
+  watcher while it waits.
+
 - **`RenderTargetBitmap.Render` does not run layout.** It draws whatever
   the visual tree looked like at the last layout pass. `EditorWindow`
   renders the composite in the same event that just added or changed an
@@ -666,7 +674,7 @@ flaky way to cover orchestration.
 
 When something genuinely can't be faked, `test/Kakusho.Tests/Sta.cs` runs a
 body on a dedicated STA thread (there's no xunit-wide STA harness; tests opt
-in individually). Two things currently need it:
+in individually). Three things currently need it:
 
 - `ImageUtilsClipboardTests` — OLE clipboard calls only work from an STA
   apartment. These tests **replace whatever the user has copied**, which is
@@ -678,6 +686,14 @@ in individually). Two things currently need it:
   it, and pumps its dispatcher to `DispatcherPriority.ApplicationIdle` so the
   `Loaded` handler (which is what auto-saves and fills the clipboard) has
   actually run before asserting. A window does briefly flash on screen.
+- `EditorWindowCopyErrorTests` — the same, with another thread holding the
+  clipboard open (`SharedClipboard.WhileHeldByAnother`).
+
+Test classes that touch the clipboard join `SharedClipboard.Collection`, and
+access it through `SharedClipboard.RetryWhileBusy` or `ReadWhenFree`, unless
+the test is about a busy clipboard itself:
+clipboard watchers such as WSLg's `msrdc.exe` open it after every change, and
+a read at that moment returns null or, if it lasts past a second, throws.
 
 This needs `<UseWPF>`/`<UseWindowsForms>` in `Kakusho.Tests.csproj`; note the
 test project keeps `ImplicitUsings` *enabled*, so new test files touching both

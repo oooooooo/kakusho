@@ -7,6 +7,15 @@
         WindowStartupLocation="CenterScreen"
         SizeToContent="WidthAndHeight"
         ResizeMode="CanResizeWithGrip">
+    <Window.Resources>
+        <Style x:Key="ErrorBar" TargetType="Border">
+            <Setter Property="Background" Value="#FFFDE7E9"/>
+            <Setter Property="BorderBrush" Value="#FFE81123"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="TextElement.Foreground" Value="#FFA4262C"/>
+        </Style>
+    </Window.Resources>
     <DockPanel>
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="{x:Static local:Strings.FileMenu}">
@@ -195,9 +204,17 @@
             </ToolBar>
         </ToolBarTray>
         <!-- Shown while the auto-save file can't be written; see ShowSaveResult. -->
-        <Border Name="SaveErrorBar" DockPanel.Dock="Bottom" Background="#FFFDE7E9"
-                BorderBrush="#FFE81123" BorderThickness="0,1,0,0" Padding="8,4" Visibility="Collapsed">
-            <TextBlock Name="SaveErrorText" TextWrapping="Wrap" Foreground="#FFA4262C"/>
+        <Border Name="SaveErrorBar" DockPanel.Dock="Bottom" Style="{StaticResource ErrorBar}" Visibility="Collapsed">
+            <TextBlock Name="SaveErrorText" TextWrapping="Wrap"/>
+        </Border>
+        <!-- Shown when another app kept the clipboard open; see RefreshClipboard. -->
+        <Border Name="CopyErrorBar" DockPanel.Dock="Bottom" Style="{StaticResource ErrorBar}" Visibility="Collapsed">
+            <DockPanel>
+                <Button Name="CopyAgainButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="12,2"
+                        VerticalAlignment="Center" Content="{x:Static local:Strings.CopyAgain}" Click="OnCopyAgainClick"/>
+                <TextBlock Text="{x:Static local:Strings.CopyFailed}" TextWrapping="Wrap"
+                           VerticalAlignment="Center"/>
+            </DockPanel>
         </Border>
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
             <Grid Name="ImageContainer">
