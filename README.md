@@ -12,10 +12,6 @@ Run `Kakusho-<version>-x64-setup.exe` from
 current user without admin rights, needs nothing else, and starts Kakusho at
 sign-in unless you untick that option.
 
-The installer is not yet signed with a certificate from a trusted CA, so
-SmartScreen will warn on first run — choose "More info" → "Run anyway" to
-proceed.
-
 ## Usage
 
 Kakusho has no main window; everything starts from the tray icon. Its menus
@@ -48,6 +44,15 @@ The editor opens with the capture. Annotations can be moved and resized
 Change the shortcuts and the save folder from the tray's Settings... or the
 editor's gear button. Settings are stored in
 `%APPDATA%\Kakusho\settings.json`.
+
+## Known limitations
+
+- Kakusho isn't code-signed yet. SmartScreen warns on first run (choose
+  "More info" → "Run anyway"), and Smart App Control, if turned on, may block
+  it outright.
+- Screen readers can't use the editor's tool buttons yet.
+- With monitors at different display scaling, the captured area may be
+  slightly off from the selection.
 
 ## Development
 

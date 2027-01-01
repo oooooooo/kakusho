@@ -67,6 +67,7 @@ The tag triggers `.github/workflows/release.yml`, which builds the installer
 and attaches it with its SHA256 to a GitHub release. The version comes from
 the tag, so nothing in the repo needs bumping. Only tags starting with `v`
 trigger it, and those must be shaped like `vX.Y.Z` (optionally `-suffix`) or
-the workflow fails.
+the workflow fails. A suffixed tag (e.g. `v1.0.0-beta.1`) is still published
+as a normal release, not a pre-release.
 
 To publish to winget, see `packaging/winget/README.md`.
