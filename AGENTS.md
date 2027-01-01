@@ -591,6 +591,12 @@ reuses the same embedded icon at runtime instead of a separate copy (see
   (not `Collapsed`, which would change each annotation's layout), since
   they share the visual tree with the annotations and were otherwise baked
   into every output image.
+- **An unsized element inside a `ScrollViewer` stretches to the viewport.**
+  `ImageContainer` had no explicit size, so it took the editor window's
+  width, and `RenderComposite` (which renders it at its laid-out size)
+  padded every capture narrower than the window: a 40×30 capture saved as
+  1075×30. `ImageContainer.Width/Height` are now pinned to the bitmap, and
+  `EditorWindowAutoSaveTests` checks the saved PNG's dimensions.
 
 ## How a capture reaches a terminal app (WSL / Claude Code)
 

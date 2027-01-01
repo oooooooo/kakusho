@@ -41,4 +41,36 @@ public class EditorWindowAutoSaveTests
             }
         }
     }
+
+    [Fact]
+    public void AutoSavedPngHasTheCapturedImagesExactSize()
+    {
+        // The editor window is wider than a small capture (its toolbar alone is), and
+        // the image sits in a ScrollViewer that stretches its content to the viewport;
+        // the saved image must still be the capture's own size, not the window's.
+        var folder = Path.Combine(Path.GetTempPath(), "kakusho-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            Sta.Run(() =>
+            {
+                var bitmap = new System.Drawing.Bitmap(40, 30);
+                var window = new EditorWindow(bitmap, "sample", folder);
+                window.ShowActivated = false;
+                window.Show();
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                window.Close();
+            });
+
+            var saved = Directory.GetFiles(folder, "*.png");
+            using var image = System.Drawing.Image.FromFile(Assert.Single(saved));
+            Assert.Equal((40, 30), (image.Width, image.Height));
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
 }

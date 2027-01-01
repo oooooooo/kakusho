@@ -205,6 +205,13 @@ public partial class EditorWindow : Window
         PreviewCanvas.Width = _bitmap.Width;
         PreviewCanvas.Height = _bitmap.Height;
 
+        // RenderComposite renders ImageContainer at its laid-out size. Inside the
+        // ScrollViewer it would otherwise stretch to the viewport, so any capture
+        // narrower than the editor window (its toolbar alone is ~1000px) came out
+        // padded to the window's width.
+        ImageContainer.Width = _bitmap.Width;
+        ImageContainer.Height = _bitmap.Height;
+
         // ActualWidth/Height (needed to render the clipboard/save composite) aren't
         // valid until the window has gone through a layout pass.
         Loaded += (_, _) => RefreshClipboard();
