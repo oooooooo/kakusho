@@ -54,8 +54,10 @@ UninstallDisplayIcon={app}\Kakusho.exe
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
-; A resident tray instance holds Kakusho.exe open, which would otherwise make
-; both upgrades and uninstalls fail on a locked file.
+; A resident tray instance holds Kakusho.exe open. [Code] below stops it
+; before files are replaced or deleted (Restart Manager alone can't be relied
+; on for an app with no visible window); this stays on as a backstop for any
+; other process holding the files.
 CloseApplications=yes
 RestartApplications=no
 
@@ -85,3 +87,96 @@ Name: "{autostartup}\{#AppName}"; Filename: "{app}\Kakusho.exe"; Tasks: startup
 [Run]
 ; skipifsilent keeps `winget install` from launching a GUI app unattended.
 Filename: "{app}\Kakusho.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
+; A silent upgrade (`winget upgrade`) stopped a running instance to replace its
+; files; bring it back, or the hotkeys stay dead until the next sign-in.
+Filename: "{app}\Kakusho.exe"; Flags: nowait; Check: ShouldRelaunchAfterSilentUpgrade
+
+[Code]
+const
+  // Keep in sync with App.xaml.cs.
+  SingleInstanceMutexName = 'Local\Kakusho-SingleInstance-aa70d83a-e505-408d-961b-d6839cca425c';
+  ExitEventName = 'Local\Kakusho-Exit-aa70d83a-e505-408d-961b-d6839cca425c';
+  EVENT_MODIFY_STATE = $0002;
+
+function OpenEvent(DesiredAccess: DWORD; InheritHandle: BOOL; Name: String): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function SetEvent(Event: THandle): BOOL;
+  external 'SetEvent@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+var
+  WasRunning: Boolean;
+
+function IsKakushoRunning(): Boolean;
+begin
+  Result := CheckForMutexes(SingleInstanceMutexName);
+end;
+
+function WaitForKakushoToExit(TimeoutMs: Integer): Boolean;
+var
+  Waited: Integer;
+begin
+  Waited := 0;
+  while IsKakushoRunning() and (Waited < TimeoutMs) do
+  begin
+    Sleep(100);
+    Waited := Waited + 100;
+  end;
+  Result := not IsKakushoRunning();
+end;
+
+// Asks the running instance to exit cleanly (so its tray icon goes away), then
+// kills it if that didn't work: an older build without the exit event, or one
+// stuck in a modal dialog.
+procedure StopKakusho();
+var
+  Event: THandle;
+  ResultCode: Integer;
+begin
+  if not IsKakushoRunning() then
+    Exit;
+
+  Event := OpenEvent(EVENT_MODIFY_STATE, False, ExitEventName);
+  if Event <> 0 then
+  begin
+    SetEvent(Event);
+    CloseHandle(Event);
+    if WaitForKakushoToExit(5000) then
+    begin
+      Log('Kakusho exited after being asked to.');
+      Exit;
+    end;
+  end;
+
+  Log('Kakusho has no exit event (an older build) or did not exit when asked; killing it.');
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Kakusho.exe', '', SW_HIDE,
+    ewWaitUntilTerminated, ResultCode);
+  if WaitForKakushoToExit(5000) then
+    Log('Kakusho was killed.')
+  else
+    Log('Kakusho is still running after taskkill.');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  WasRunning := IsKakushoRunning();
+  StopKakusho();
+  if IsKakushoRunning() then
+    Result := 'Kakusho is still running and could not be closed. Exit it from its tray icon, then run Setup again.'
+  else
+    Result := '';
+end;
+
+function ShouldRelaunchAfterSilentUpgrade(): Boolean;
+begin
+  Result := WasRunning and WizardSilent();
+end;
+
+// usUninstall comes after the user confirmed, right before files are deleted,
+// so cancelling the uninstall never stops Kakusho.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    StopKakusho();
+end;

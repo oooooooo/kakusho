@@ -244,8 +244,25 @@ Things that took a round of debugging to get right, and will again if changed:
   the same Windows account: the fixed `AppId` makes it the same "Apps &
   features" entry, and the Start menu shortcut is always (re)created, so do
   it in a disposable Windows account or VM if a real install must survive.
-  `winget validate --manifest <dir>` checks the manifests offline (placeholders substituted) with no
-  network round-trip and no PR.
+  `winget validate --manifest <dir>` checks the manifests offline
+  (placeholders substituted) with no network round-trip and no PR. Wait for
+  Setup with `$p = Start-Process ... -PassThru; $p.WaitForExit()`, not
+  `Start-Process -Wait`: `-Wait` also waits for descendants, and Setup's
+  relaunch of Kakusho never exits.
+- **Setup and the uninstaller stop a running Kakusho themselves** (`[Code]`
+  in `Kakusho.iss`). Restart Manager can't be relied on for a tray app with
+  no visible window, so `StopKakusho` signals the named event
+  `Local\Kakusho-Exit-<AppId GUID>`, which `App` waits on and answers with a
+  clean `Shutdown()` (the tray icon disappears properly); if the instance is
+  still running after 5 s, it falls back to `taskkill /F /IM Kakusho.exe`.
+  "Running" is detected via the single-instance mutex, so the names in
+  `Kakusho.iss` and `App.xaml.cs` must stay in sync. v0.2.0 and v0.3.0 have
+  the mutex but not the event, so upgrading from them always takes the
+  `taskkill` path. A *silent* upgrade (`winget upgrade`) relaunches Kakusho
+  afterwards if it was running before (`ShouldRelaunchAfterSilentUpgrade`);
+  an interactive one leaves that to the usual "Launch Kakusho" checkbox.
+  The uninstaller stops it at `usUninstall`, after the user has confirmed.
+  The install log (`/LOG=...`) records which path was taken.
 
 ## App icon
 
