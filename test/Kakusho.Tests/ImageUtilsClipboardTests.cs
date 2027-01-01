@@ -11,6 +11,7 @@ namespace Kakusho.Tests;
 /// has copied. That's the price of covering the one thing that actually matters here:
 /// whether an outside app can read back the image Kakusho just put on the clipboard.
 /// </summary>
+[Collection(SharedClipboard.Collection)]
 public class ImageUtilsClipboardTests
 {
     /// <summary>
@@ -65,7 +66,7 @@ public class ImageUtilsClipboardTests
         Sta.Run(() =>
         {
             ImageUtils.SetClipboard(MakeComposite(), filePath: null);
-            image = FormsClipboard.GetImage();
+            image = SharedClipboard.ReadWhenFree(() => FormsClipboard.GetImage());
         });
 
         Assert.NotNull(image);
@@ -108,7 +109,7 @@ public class ImageUtilsClipboardTests
             Sta.Run(() =>
             {
                 ImageUtils.SetClipboard(MakeComposite(), path);
-                image = FormsClipboard.GetImage();
+                image = SharedClipboard.ReadWhenFree(() => FormsClipboard.GetImage());
             });
 
             Assert.NotNull(image);
@@ -152,7 +153,8 @@ public class ImageUtilsClipboardTests
             Sta.Run(() =>
             {
                 ImageUtils.SetClipboard(MakeComposite(), path);
-                dropped = WpfClipboard.GetFileDropList().Cast<string>().ToArray();
+                dropped = SharedClipboard.ReadWhenFree(() =>
+                    WpfClipboard.GetFileDropList() is { Count: > 0 } files ? files.Cast<string>().ToArray() : null);
             });
 
             Assert.NotNull(dropped);

@@ -8,6 +8,7 @@ namespace Kakusho.Tests;
 /// after a capture hangs off its Loaded handler — the auto-saved PNG and the clipboard
 /// contents both come from there — and nothing else in the suite covers that path.
 /// </summary>
+[Collection(SharedClipboard.Collection)]
 public class EditorWindowAutoSaveTests
 {
     [Fact]
